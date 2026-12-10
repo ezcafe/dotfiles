@@ -6,7 +6,7 @@
 2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) · [../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) unsafe jumps).  
 3. Else proceed.
 
-Two options + recommendation → `03-design.md` (Result **`done`**) + TDD-ready `04-tasks.md`. Propose Has API/DB in After (do **not** write card Has).
+Two options + recommendation → `03-design.md` (Result **`done`**) + TDD-ready `04-tasks.md`. Apply the [design pattern guidance in the recommendation](../../my-dev-flow-v3/artifacts/03-design.md#recommendation). Propose Has API/DB in After (do **not** write card Has).
 
 **Design present** after this stage: `03` exists **and** Result `done` ([../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md)).
 

@@ -4,6 +4,12 @@ Model selection guidelines for spawning subtasks in [`my-dev-flow-v3`](SKILL.md)
 **Priority:** Explicit user choice > Stage designated model (never inherit from orchestrator) > Same-tier provider fallback.
 **Task allowlist wins.** Routing SoT: [SKILL.md](SKILL.md) Routing table · [step-0.md](step-0.md) Load budget — models never override Prefer / Open 1–2 / [spawn-contract.md](spawn-contract.md) skill map.
 
+## Startup line
+
+At agent startup, before stage work, show one line in the form `<role or stage> | Model: <model ID> | Reason: <why this model was selected>`. For an orchestrator or solo agent, use the active session model and its selection source (for example, user choice or session default). If the runtime hides the ID, say `session model (ID unavailable)`.
+
+For a Task, use the exact model passed to the spawn tool. Give the concrete reason for this launch, such as the user’s override, the stage’s need to weigh architectural trade-offs, or a same-tier fallback after a quota error.
+
 ## Core Rule: Independent Subagent Model Assignment
 
 **Subagents must always use their own designated models and NEVER inherit from the orchestrator.**

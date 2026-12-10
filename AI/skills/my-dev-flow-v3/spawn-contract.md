@@ -19,6 +19,8 @@ Use Cursor **Task** tool (or Antigravity `invoke_subagent`): `subagent_type=gene
 
 `api|db` both unpaid → spawn **two** design-review Tasks **same turn** (parallel Isolated) — same Prefer rule as today.
 
+Before dispatch, show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass that same line in the Task prompt and instruct the Task to open its first progress update with it.
+
 Prompt **must** include:
 
 1. Skill name + absolute/repo path to that skill’s `SKILL.md`

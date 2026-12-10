@@ -24,6 +24,8 @@ Inspired by APEX step loading, brainstorm hard-gates, frontier grilling, TDD iro
 
 ## Start (Step 0)
 
+Open the orchestrator’s first user-visible update with its model and selection reason, including when a new agent resumes a run. Use the [startup line in models.md](models.md#startup-line).
+
 Follow [step-0.md](step-0.md). Honor **Load budget** (SoT there — not restated).
 
 **Before every Task:** routing pack → handoff **row** → **parent-next Open 1–2** → clarity-check when Next ∈ set (**extra** open — does not spend an Open 1–2 slot) ([step-0.md](step-0.md) Load budget) → if Next maps to a subflow skill, open [spawn-contract.md](spawn-contract.md) → **spawn** isolated Task (do not run that stage inline).

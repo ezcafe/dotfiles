@@ -1,6 +1,6 @@
 # Solo subflow entry
 
-When user runs a subflow alone:
+When the user runs a subflow alone, open the first user-visible update with the [model startup line](models.md#startup-line), then apply this checklist.
 
 1. Require min-state on `00-run.md` (Mode, profile, settle gen, Has flags).  
 2. Preflight → derive still apply if orchestrating multi-step.  

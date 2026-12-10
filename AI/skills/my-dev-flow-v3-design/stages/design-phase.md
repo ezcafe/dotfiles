@@ -6,7 +6,7 @@
 2. **Grill open ∧ ¬ cold-start carve (mid-open)** → `Result: blocked — Grill open (mid-open)` — fail-closed for full **Grill open** when ¬carve; do **not** re-enter. Carve SoT: [../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) cold-start carve · [../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) unsafe jumps · align [design.md](design.md) / [../../my-dev-flow-v3-design-review/stages/design-verify-phase.md](../../my-dev-flow-v3-design-review/stages/design-verify-phase.md).  
 3. Else proceed.
 
-Bundle Analyze + Grill + Design into `02`/`02b`/`03`/`04`.
+Bundle Analyze + Grill + Design into `02`/`02b`/`03`/`04`. Apply the [design pattern guidance](../../my-dev-flow-v3/artifacts/03-design.md#recommendation) when writing the recommendation in `03`.
 
 **HITL (orchestrated Task):** Parent-relay for grill / Prefer-grill mid-open only inside the bundle — never AskQuestion. Write Qs into artifacts + Return `Blocked / questions for user`; hard-stop; parent re-spawns (Prefer `grill` mid-open, or continue `design-phase` when carve allows) after answers ([../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/hitl.md) · [../../my-dev-flow-v3/spawn-contract.md](../../my-dev-flow-v3/spawn-contract.md)). Ideation must already be paid before this stage (FIRST). Do **not** invent Grill closed to finish in one Task. **Solo:** may settle grill in chat same turn.
 

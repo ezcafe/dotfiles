@@ -8,6 +8,8 @@ Rewrite design from review findings. Parent Prefer this stage when **Grill close
 2. **Grill open** → `Result: blocked — Grill open` (Prefer `grill` first — before `design-update` under Notes `design-backloop` / `needs update` — [../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) · [../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md)).  
 3. Else proceed.
 
+When findings change the recommended approach, reassess the [design pattern choice](../../my-dev-flow-v3/artifacts/03-design.md#recommendation) in `03`.
+
 ## After
 
 **Orchestrated Task:** return `proposed Has: …` / `Has flip detected` / `candidate tiny-contract-tweak` only + Parent-relay — parent writes card Has + Notes via Always §4. **Labeled solo:** stamps Notes+provenance after AskQuestion; applies Has when acting as orchestrator ([../../my-dev-flow-v3/solo-entry.md](../../my-dev-flow-v3/solo-entry.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/hitl.md) · [../../my-dev-flow-v3/lenses.md](../../my-dev-flow-v3/lenses.md) · [../../my-dev-flow-v3/preflight.md](../../my-dev-flow-v3/preflight.md)).
