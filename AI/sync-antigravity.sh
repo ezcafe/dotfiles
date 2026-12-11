@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sync repo AI/rules + skills to global Antigravity config:
-#   - Skills → ~/.gemini/config/skills/<skill_name>/
-#   - Rules  → ~/.gemini/config/rules/<rule_file> and ~/.gemini/GEMINI.md
+#   - Skills → ~/.gemini/antigravity-cli/skills/<skill_name>/
+#   - Rules  → ~/.gemini/antigravity-cli/rules/<rule_file> and ~/.gemini/GEMINI.md
 #
 # Usage:
 #   ./sync-antigravity.sh           # sync all skills and rules
@@ -14,9 +14,9 @@ SRC_SKILLS="${SCRIPT_DIR}/skills"
 SRC_RULES="${SCRIPT_DIR}/rules"
 
 DEST_GEMINI_DIR="${HOME}/.gemini"
-DEST_CONFIG_DIR="${DEST_GEMINI_DIR}/config"
-DEST_SKILLS="${DEST_CONFIG_DIR}/skills"
-DEST_RULES="${DEST_CONFIG_DIR}/rules"
+DEST_CLI_DIR="${DEST_GEMINI_DIR}/antigravity-cli"
+DEST_SKILLS="${DEST_CLI_DIR}/skills"
+DEST_RULES="${DEST_CLI_DIR}/rules"
 DEST_GLOBAL_MD="${DEST_GEMINI_DIR}/GEMINI.md"
 
 CHECK_ONLY=0
@@ -51,7 +51,7 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
     [[ -f "${d%/}/SKILL.md" ]] || continue
     dest_dir="${DEST_SKILLS}/${name}"
     if [[ ! -d "$dest_dir" ]]; then
-      echo "missing in Antigravity config: ${name}"
+      echo "missing in Antigravity CLI skills: ${name}"
       drift=1
       continue
     fi
@@ -71,10 +71,10 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
   shopt -u nullglob
 
   if [[ "$drift" -ne 0 ]]; then
-    echo "FAIL: skills SoT ↔ Antigravity config drift — run: $0" >&2
+    echo "FAIL: skills SoT ↔ Antigravity CLI skills drift — run: $0" >&2
     exit 1
   fi
-  echo "ok: all skills in Antigravity config match SoT"
+  echo "ok: all skills in Antigravity CLI skills match SoT"
   exit 0
 fi
 
@@ -119,6 +119,6 @@ for rule_file in "${SRC_RULES}"/*; do
 done
 shopt -u nullglob
 
-echo "Done. Synced ${skill_count} skill(s) and ${rule_count} rule(s) to Antigravity global config."
+echo "Done. Synced ${skill_count} skill(s) and ${rule_count} rule(s) to Antigravity."
 echo "Skills: ${DEST_SKILLS}"
 echo "Rules:  ${DEST_RULES} and ${DEST_GLOBAL_MD}"
