@@ -8,7 +8,7 @@ Open **only**:
 2. The handoff **row** for Expected Next only (not full [handoffs.md](handoffs.md) unless first compose) — [row-only](#row-only)  
 3. [parent-next.md](parent-next.md) — **read only the row** for Expected Next → open its **Open 1–2** files (stage/gate paths in that row; not a separate “one stage file” rule)  
 4. When Next ∈ clarity-check set ([clarity-check.md](clarity-check.md)) — open [clarity-check.md](clarity-check.md) (or inline checklist) **before** the stage; log `clarity-check ok — <Next>` ([preflight.md](preflight.md) Always §6 · [parent-next.md](parent-next.md)). **In addition to** Open 1–2 — does **not** compete for the two-file slot.  
-5. When Next maps to a subflow skill — open [spawn-contract.md](spawn-contract.md) only (**Skill map inlined there**; not full [subagents.md](subagents.md) every turn) → **spawn** isolated Task; do **not** execute the stage inline. Open [subagents.md](subagents.md) only for optional After narrative if the checklist below is missing.
+5. When Next maps to a subflow skill, open [spawn-contract.md](spawn-contract.md) for the skill map and [models.md](models.md) for model selection, then launch a fresh isolated Task. Open [subagents.md](subagents.md) only for optional After narrative if the checklist below is missing.
 
 ### After Task
 
@@ -70,4 +70,4 @@ Same turn (**parent-only** lifecycle Notes — Stages return `candidate design-s
 
 ## Skills path
 
-When `AI/skills/my-dev-flow-v3` exists, run `./AI/skills/sync-to-cursor.sh --check` (or sync) before classify if the project uses that helper — [skills-path.md](skills-path.md).
+Resolve the skill paths for the active runtime using [skills-path.md](skills-path.md). On Cursor, when `AI/skills/my-dev-flow-v3` exists and the project uses the sync helper, check or sync the mirror before classification.

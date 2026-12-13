@@ -81,7 +81,7 @@ Follow [step-0.md](step-0.md). Honor **Load budget** (SoT there — not restated
 | Hard-stop | [failure.md](failure.md) |
 | Resume | [resume.md](resume.md) |
 | Design invalid after Build | [design-backloop.md](design-backloop.md) |
-| Model hints | [models.md](models.md) |
+| Automatic subagent model selection and startup announcements | [models.md](models.md) |
 | Templates | [artifacts/INDEX.md](artifacts/INDEX.md) |
 | Goldens | [examples/INDEX.md](examples/INDEX.md) |
 | Credits | [references.md](references.md) |

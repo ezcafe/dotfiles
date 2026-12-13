@@ -1,8 +1,8 @@
 # Spawn contract (parent → Task) — SoT
 
-**Load budget §5:** open **this file only** when Next maps to a subflow skill (not full [subagents.md](subagents.md) every turn). **Skill map is inlined below.** After Task checklist SoT = [step-0.md](step-0.md) After Task + [preflight.md](preflight.md) Always §8 — open [subagents.md](subagents.md) only if that checklist is missing (optional narrative). **Hard stop list is inlined below** (must paste into every Task prompt).
+**Load budget §5:** open this file when Next maps to a subflow skill. The skill map and required hard-stop list are below. Use [models.md](models.md) to resolve the launch model. The After Task checklist is in [step-0.md](step-0.md) and [preflight.md](preflight.md) Always §8. [Subagents](subagents.md) is optional background.
 
-Use Cursor **Task** tool (or Antigravity `invoke_subagent`): `subagent_type=generalPurpose`, **local** (not cloud / not `best-of-n-runner` unless user asks). **Fresh** Task each time parent enters a skill (or re-enters after a hard stop). Resolve model per [models.md](models.md) (subagents use their own designated Stronger/Faster models; never inherit from orchestrator). Do **not** dump prior stage transcripts into the prompt.
+Use the active runtime's isolated-agent tool and automatically resolve its model from [models.md](models.md). A **Task** is a fresh isolated subagent with access to the workflow workspace. Launch a fresh Task each time the parent enters a skill or re-enters after a hard stop. Keep execution in the current environment unless the user requests cloud or best-of-N execution. Pass the card snapshot and current task context.
 
 ## Skill map (Expected Next → skill)
 
@@ -19,7 +19,7 @@ Use Cursor **Task** tool (or Antigravity `invoke_subagent`): `subagent_type=gene
 
 `api|db` both unpaid → spawn **two** design-review Tasks **same turn** (parallel Isolated) — same Prefer rule as today.
 
-Before dispatch, show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass that same line in the Task prompt and instruct the Task to open its first progress update with it.
+Before dispatch, show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass the line in the Task prompt and instruct the Task to open its first progress update with it, using the confirmed model ID if the runtime supplies one.
 
 Prompt **must** include:
 

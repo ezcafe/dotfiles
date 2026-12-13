@@ -1,6 +1,6 @@
 # Isolated subflows (Option B) — overview / narrative
 
-**Goal:** Parent keeps a thin routing + HITL context. Heavy work runs in a **fresh** Cursor `Task` (`generalPurpose`, local) per **subflow skill**, so stage noise does not accumulate in the parent.
+**Goal:** The parent handles routing and HITL. A fresh isolated Task runs each subflow skill through the active runtime's [spawn tool](models.md#runtime-bindings).
 
 **Does not change:** Prefer / Unsafe jumps / Gate B·C / parent-only fields ([hitl.md](hitl.md)). Isolation is **how** stages run, not **which** Next wins. **Load-budget SoT** for map / Hard stop / Return = [spawn-contract.md](spawn-contract.md); After Task = [step-0.md](step-0.md) After Task (+ Always §8). This file is optional narrative — do **not** open it every turn to spawn.
 
@@ -46,4 +46,4 @@ Do **not** cross skills, write parent-only fields, or AskQuestion for HITL ([spa
 
 ## Models
 
-Follow [models.md](models.md). Subagents must always use their own designated models based on the stage (Stronger: Sonnet for low/med complexity, Opus for high/critical complexity; Faster: Flash/Haiku for build/tests/merge/uncertain); never inherit the model from the orchestrator. Explicit user model choice overrides stage defaults.
+Follow [models.md](models.md) to select from the active runtime's available models and announce the selection before launch.

@@ -1,5 +1,5 @@
 # Skills path
 
-Resolve `{skill}` to `AI/skills/<name>` in this repo, or the Cursor skills mirror after sync.
+Resolve `{skill}` to `AI/skills/<name>` when using the source tree, or to the installed skill path exposed by the active runtime. Resolve sibling subflows from the same location.
 
-Optional: `./AI/skills/sync-to-cursor.sh --check` before classify when that script exists.
+For Cursor, use `./AI/skills/sync-to-cursor.sh --check` for the mirror check.
