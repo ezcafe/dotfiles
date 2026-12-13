@@ -9,3 +9,8 @@
 ### Round 1
 
 (Q format per grill.md)
+
+## Material decisions
+
+| ID | Date | Decision and rationale | Supersedes |
+|----|------|------------------------|------------|

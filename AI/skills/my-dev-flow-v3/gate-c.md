@@ -26,3 +26,4 @@ Independent Smoke SoT: [verify.md](verify.md). Build-writes-Smoke alone does **n
 ## Read before you decide
 
 Confirm Tests success (bar above) **and** **Lenses clean**. Confirm named actions. Do not invent approval.
+Check the [acceptance evidence for the candidate](verify.md#acceptance-evidence) before recording approval and before carrying it out. If required evidence went stale, set `test-stale` and re-derive through the existing recovery route before proceeding.

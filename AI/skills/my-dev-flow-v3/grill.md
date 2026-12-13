@@ -29,6 +29,8 @@ Word questions so **"yes" accepts the recommendation**. Ask the **whole frontier
 
 Finding **facts** is the agent's job (dispatch explore). Finding **decisions** is the user's.
 
+When two answers conflict about intent, scope, acceptance, or existing behavior, quote both and ask which governs. Record material decisions in `02b-grill.md` with a stable ID, date, choice, and rationale. When a choice changes, append a row referencing the decision it supersedes. Carry the current decision IDs into affected design and task entries.
+
 ## Done when
 
 **Grill closed** / **Grill open** / **Grill unpaid** — Definitions SoT: [derive-next-defs-pre.md](derive-next-defs-pre.md). Template / mid-write Result **`pending`** is **not** Done. Result `skipped` is **not** a paying close token (invent-waive ban — use Notes `grill-skip` via parent after Parent-relay **or** labeled solo after AskQuestion — [hitl.md](hitl.md) · [solo-entry.md](solo-entry.md)).

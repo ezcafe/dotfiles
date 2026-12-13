@@ -7,4 +7,5 @@
 3. ¬ **Review clean** → `Result: blocked — Review not clean` — **Hard stop**; parent re-derives ([../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) · [../../my-dev-flow-v3/results.md](../../my-dev-flow-v3/results.md)).
 
 Targeted e2e / suite. Set Test path `lite`.  
+Record required acceptance checks and outcomes for this path per [acceptance evidence](../../my-dev-flow-v3/verify.md#acceptance-evidence) before setting `06` to success.
 **After:** return `candidate clear test-stale` when Lite/full clear met — **Hard stop**; do **not** Prefer Next / write parent-only fields (orchestrated Task). **Orchestrated:** parent clears Notes + re-derives. **Labeled solo:** clears Notes when acting as orchestrator ([../../my-dev-flow-v3/solo-entry.md](../../my-dev-flow-v3/solo-entry.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/hitl.md) · [../../my-dev-flow-v3/derive-next-post.md](../../my-dev-flow-v3/derive-next-post.md) · [../../my-dev-flow-v3/gate-c.md](../../my-dev-flow-v3/gate-c.md)).

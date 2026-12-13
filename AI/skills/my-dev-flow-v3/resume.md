@@ -9,6 +9,8 @@
 4. PR-only Gate C — Prefer `gate-c` for remaining named actions or stay paused (paused-wait via Gate C approved without `merge`).  
 5. Else: preflight → derive → continue.  
 
+When a run cannot advance, report the first unmet prerequisite from the applicable routing row, point to the artifact and missing or stale evidence, and name the next legal action. Use the existing waiting or Decision N path when only the user can unblock it.
+
 ## Task crash / partial artifacts
 
 | Situation | Resume |

@@ -7,7 +7,7 @@
 3. ¬ (E1|skip-review Smoke unpaid ∨ (Smoke unpaid∨fail ∧ Prefer-re-smoke eligible)) → `Result: blocked — Smoke not Prefer unpaid` (Prefer unpaid = E1 or skip-review Smoke unpaid; Prefer-re-smoke eligible = Last stage `fix-tests` + verify-pass; Prefer-re-smoke proceed **only** when Smoke unpaid∨fail ∧ Prefer-re-smoke eligible — do **not** proceed on eligible alone when Smoke already paid/success; Escape pair does not waive).  
 4. Else proceed.
 
-**On smoke-pass** (`Result: smoke-pass` ≡ success): set `Smoke source: Smoke-Task` on `06`. Do **not** write Notes / card **Last stage** / **Next** / verify stamps.
+Record the smoke check and any acceptance cases assigned to this path per [acceptance evidence](../../my-dev-flow-v3/verify.md#acceptance-evidence). **On smoke-pass** (`Result: smoke-pass` ≡ success): set `Smoke source: Smoke-Task` on `06`. Do **not** write Notes / card **Last stage** / **Next** / verify stamps.
 
 ## After
 

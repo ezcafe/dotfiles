@@ -44,4 +44,4 @@ description: >-
 6. Mode **simple** `design-verify-phase`: Has API/DB ∈ {yes, unknown} (not tiny) → **must write** matching Isolated `03a-api`/`03a-db` + Results; Has=no / Notes `tiny-contract-tweak` → Notes-skip only ([stages/design-verify-phase.md](stages/design-verify-phase.md)). Never launch Isolated Prefer stages under Mode simple.  
 7. Do not deep-re-review paid isolated Results. Point API/DB skills from Isolated stages.  
 8. Never write parent-only card fields — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated Task); labeled solo carve — [../my-dev-flow-v3/solo-entry.md](../my-dev-flow-v3/solo-entry.md).  
-9. **Live Web Search & External Grounding:** Never review or verify designs against stale pre-training memory alone. Immediately trigger external Google Web Search before writing reviews; append temporal filters; target primary sources (official API/DB documentation, release notes, changelogs); use latest library versions (>1 week old); live web search ALWAYS overrides training memory.
+9. **Grounding:** Follow [source grounding](../my-dev-flow-v3/grounding.md).

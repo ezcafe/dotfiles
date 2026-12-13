@@ -14,6 +14,8 @@ Open **only**:
 
 **Checklist SoT (self-contained)** — same turn as [preflight.md](preflight.md) Always §8. Do **not** require opening [subagents.md](subagents.md) for After:
 
+Before applying Build success signals, reconcile the diff per [Build scope handoff](#build-scope-handoff).
+
 1. Apply After signals ([preflight.md](preflight.md) Always §4; [hitl.md](hitl.md)) — incl. stamp **Status** from `candidate Status: done|paused` (Tasks never write Status). Open files below as needed.  
 2. Stamp verify fields when Result `verify-pass` (Always §8 · [verify.md](verify.md))  
 3. Update Last stage, Run-log ≤5 lines, card Next  
@@ -34,6 +36,12 @@ Open **only**:
 ### Row-only
 
 Progressive disclosure: when opening [handoffs.md](handoffs.md) or [parent-next.md](parent-next.md), read **only** the matching Expected Next row — not the whole table.
+
+### Build scope handoff
+
+Before dispatching a Build Task, use `04-tasks.md` to name owned files and the prerequisite contracts or dependencies. Record a reference to the pre-dispatch baseline with the handoff so it is available on resume. Include existing staged, unstaged, and untracked changes. If there are multiple authorized writers, assign each file to one writer per batch and wait for prerequisite work before dispatching dependents.
+
+Before applying the Task's success signals, compare the actual diff against the owned paths and baseline. Compare content for already-dirty and untracked files where relevant. Git status letters alone do not distinguish a pre-existing change from a subsequent edit. Preserve existing work and report out-of-scope edits through the existing decision path. When a change is authorized, update the task scope and recheck the affected work before advancing.
 
 ## Classify
 

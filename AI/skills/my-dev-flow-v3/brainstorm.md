@@ -34,7 +34,7 @@ Adapted from [obra/superpowers brainstorming](https://github.com/obra/superpower
 ## Conversation rules (solo; orchestrated Task writes into artifact)
 
 - End each turn with **one** question (no example-answer laundry lists).  
-- Play back ~200–300 words when a chunk is clear; mark guesses.  
+- Before asking for confirmation, play back the user-stated goal, scope, success condition, and behavior that must be preserved. List load-bearing inferences and open decisions separately in the existing framing or in chat for small work. On correction, show what changed and ask for confirmation of the revised intent through the existing HITL channel.
 - Size the work: quick task / small change / project with written design.  
 - For projects: write framing under `.my-docs/workflow/<slug>/01-idea.md` (goals, non-goals, anti-goals, constraints).
 

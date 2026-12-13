@@ -14,8 +14,12 @@ Verify gate max 3 — [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/veri
 ## Do
 
 1. TDD per task in `04-tasks.md`.  
-2. Verify commands → `verify-pass` or `verify-fail`.  
+2. Run Verify commands and the acceptance cases assigned to Build. Record the commands, outcomes, and tested revision or diff per [acceptance evidence](../../my-dev-flow-v3/verify.md#acceptance-evidence), then return `verify-pass` or `verify-fail`.
 3. On verify-pass: set `Smoke source: Build-verify` on `06` when writing Smoke section.
+
+### Optional mechanical sweep
+
+For a large repetitive change, inventory sites and files from disk and group by dependency. If every replacement is fully determined, preview the exact changes using existing patch tooling. Require one unique match per replacement and stop on missing or ambiguous matches. Prefer a tool that checks the whole patch before writing. Inspect the resulting diff and surface partial writes before retrying. Use the normal TDD and verification path. Leave the work uncommitted until the user names commit at Gate C.
 
 ## After
 

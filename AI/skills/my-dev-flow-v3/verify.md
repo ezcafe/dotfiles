@@ -15,6 +15,12 @@ Build / Fix must end with `Result: verify-pass` (max 3 attempts). On verify-pass
 
 Do not advance while `Last Verify=verify-pass` and `Last verify-pass at=none`.
 
+## Acceptance evidence
+
+- Follow the planned cases in `04-tasks.md` for the active verification path. Record the command or manual procedure, outcome, evidence reference, and tested revision or diff in `06-test-log.md`. A worker's summary alone cannot establish a pass. When a check fails, preserve its failure criteria. Correct the check only with independent evidence of a defect in the check, record the reason, and rerun it.
+- Before claiming success or acting on Gate C, compare the candidate with the recorded evidence. A change to an exercised path, shared contract, or fixture invalidates affected results. Rerun those checks and preserve prior outcomes. Use the existing `test-stale`, review, and design backloop rules as applicable. If the effect is unclear, rerun the relevant suite.
+- Required cases with `FAIL`, `BLOCKED`, `NOT RUN`, or stale evidence prevent a success claim. Surface them in the test handoff and use the existing named waiver and provenance rules where applicable. For in-flight plans with the old template, recover applicable checks from the existing task plan and logs. Record missing evidence when a required check cannot be substantiated.
+
 ## Independent Smoke (SoT)
 
 **Unlock = `Smoke source: Smoke-Task` only.** Notes `smoke-pass` and Run-log are **companions**, not substitutes.
@@ -62,6 +68,7 @@ Do **not** invent a different first-pass Notes name. Other escape kinds (`docs-o
 ## Stale after rebuild / Amend
 
 **Orchestrated:** parent marks / clears `review-stale` / `test-stale` ([hitl.md](hitl.md)); stages return `candidate review-stale` / `candidate test-stale` only. **Labeled solo:** marks / clears when acting as orchestrator ([solo-entry.md](solo-entry.md)). Mark when prior Results look paid but design changed. Prefer unpaid review on Notes `review-stale` **before** Lens plan unpaid when Adv/Quality still look `clean` ([derive-next-post.md](derive-next-post.md)).
+Clear `test-stale` only once the affected required [acceptance evidence](#acceptance-evidence) is current and the applicable freshness rule below is met.
 
 ### Lite / full clear
 

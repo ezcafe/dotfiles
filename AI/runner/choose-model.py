@@ -1,87 +1,163 @@
-"""Resolve a My Dev Flow v3 handoff. Print JSON without launching a model."""
+"""Select a v3 model from this run's local inventory without launching a worker."""
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 
 
-SOL = "gpt-6.2-sol"
-ASTRA = "gpt-6.2-astra"
-HYDROGEN_LOW = "gemini-4-hydrogen-low"
-HYDROGEN_HIGH = "gemini-4-hydrogen-high"
-
-# Role: primary runtime, primary model, Gemini family during a Codex outage
-# (routine and demanding work, respectively).
-ROUTES = {
-    "v3-orchestrator": ("codex", SOL, "neon", "carbon"),
-    "v3-design": ("codex", ASTRA, "carbon", "carbon"),
-    "v3-design-review": ("antigravity", HYDROGEN_HIGH, "neon", "carbon"),
-    "v3-code": ("antigravity", HYDROGEN_LOW, "hydrogen", "carbon"),
-    "v3-review": ("grok", None, "neon", "carbon"),
-    "v3-test": ("antigravity", HYDROGEN_LOW, "hydrogen", "carbon"),
-    "v3-merge": ("grok", None, "neon", "carbon"),
+ROLE_TIERS = {
+    "v3-orchestrator": "strong",
+    "v3-design": "strong",
+    "v3-design-review": "strong",
+    "v3-db-review": "strong",
+    "v3-code": "medium",
+    "v3-review": "medium",
+    "v3-test": "medium",
+    "v3-merge": "light",
 }
-CODEX_EFFORT = {SOL: "medium", ASTRA: "high"}
+AUTHORS = {"v3-design", "v3-code"}
+REVIEWERS = {"v3-design-review", "v3-db-review", "v3-review", "v3-test"}
+EFFORT_TIERS = {"strong": ("high", "xhigh"), "medium": ("medium",), "light": ("low",)}
+TIER_DESCRIPTIONS = {
+    "strong": r"most capable|complex coding|\bpro\b|frontier",
+    "medium": r"everyday|balanced|general.purpose",
+    "light": r"easier tasks|simpler tasks|affordable|\b(mini|nano|flash|haiku)\b",
+}
 
 
-def gemini_catalog():
-    result = subprocess.run(
-        ["agy", "models"], capture_output=True, text=True, check=True, timeout=15
-    )
-    return [line.split()[0] for line in result.stdout.splitlines()
-            if line.startswith("gemini-")]
+def run_catalog(*command):
+    return subprocess.run(command, capture_output=True, text=True, check=True,
+                          timeout=15).stdout
 
 
-def choose(role, demanding, unavailable, catalog=gemini_catalog):
-    lookup = "v3-design-review" if role == "v3-db-review" else role
-    runtime, model, routine_family, demanding_family = ROUTES[lookup]
-    if runtime == "grok" and "grok" in unavailable:
-        runtime = "codex"
-        model = ASTRA if role == "v3-review" and demanding else SOL
-    if runtime == "codex" and "codex" in unavailable:
-        runtime = "antigravity"
+def described_tier(description):
+    return next((tier for tier, pattern in TIER_DESCRIPTIONS.items()
+                 if re.search(pattern, description, re.IGNORECASE)), None)
 
-    decision = {"role": role, "runtime": runtime}
-    if runtime == "antigravity":
-        if "gemini" in unavailable:
-            return dict(decision, status="blocked", reason="Gemini is unavailable")
-        if "codex" in unavailable:
-            family = demanding_family if demanding else routine_family
-            if family == "hydrogen":
-                model = HYDROGEN_LOW
-            else:
-                base = "gemini-4-" + family
-                try:
-                    available = catalog()
-                except (OSError, subprocess.SubprocessError) as exc:
-                    return dict(decision, status="blocked", family=family,
-                                reason=f"Could not read the Antigravity catalog: {exc}")
-                # Use the family's default when offered. With tiered IDs, match
-                # the requested workload before using another tier in the family.
-                tiers = (["high", "xhigh", "medium", "low"] if demanding else
-                         ["low", "medium", "high", "xhigh"])
-                candidates = [base] + [f"{base}-{tier}" for tier in tiers]
-                model = next((item for item in candidates if item in available), None)
-                if model is None:
-                    return dict(decision, status="blocked", family=family,
-                                reason="Requested Gemini family unavailable",
-                                available_models=available)
-    return dict(decision, status="selected", model=model,
-                effort=CODEX_EFFORT.get(model))
+
+def codex_catalog():
+    models = json.loads(run_catalog("codex", "debug", "models"))["models"]
+    for model in sorted(models, key=lambda entry: entry.get("priority", 99)):
+        slug = model["slug"]
+        if model.get("visibility") != "list" or not slug.startswith("gpt-"):
+            continue
+        tier = described_tier(model.get("description") or "")
+        if tier is None:
+            continue
+        efforts = {level["effort"] for level in model.get("supported_reasoning_levels", [])}
+        matching_efforts = [effort for effort in EFFORT_TIERS[tier] if effort in efforts]
+        for effort in matching_efforts or [None]:
+            yield dict(runtime="codex", model=slug, tier=tier, family="GPT", effort=effort)
+
+
+def antigravity_catalog():
+    for line in run_catalog("agy", "models").splitlines():
+        if not line.startswith("gemini-"):
+            continue
+        slug, *description = line.split(maxsplit=1)
+        preset = slug.rsplit("-", 1)[-1]
+        tier = next((tier for tier, efforts in EFFORT_TIERS.items() if preset in efforts), None)
+        tier = tier or described_tier(" ".join(description))
+        if tier:
+            yield dict(runtime="antigravity", model=slug, tier=tier, family="Gemini",
+                       preset=preset)
+
+
+def discover(runtimes):
+    models, skipped = [], []
+    sources = {"codex": codex_catalog, "antigravity": antigravity_catalog}
+    for runtime, catalog in sources.items():
+        if runtimes and runtime not in runtimes:
+            continue
+        try:
+            models.extend(list(catalog()))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            skipped.append(f"{runtime}: catalog unavailable ({exc})")
+    return models, skipped
+
+
+def choose(role, models, demanding=False, unavailable=(), author_families=()):
+    tier = ROLE_TIERS[role]
+    excluded = {item.casefold() for item in unavailable}
+    authors = {family.casefold() for family in author_families}
+    candidates = [
+        item for item in models
+        if item["tier"] == tier
+        and not excluded.intersection((item["runtime"].casefold(), item["model"].casefold(),
+                                       item["family"].casefold()))
+    ]
+    if demanding and tier == "strong":
+        candidates.sort(key=lambda item: "xhigh" not in (item.get("effort"), item.get("preset")))
+    else:
+        candidates.sort(key=lambda item: "xhigh" in (item.get("effort"), item.get("preset")))
+
+    families = {item["family"].casefold() for item in candidates}
+    planned_author = None
+    if role in AUTHORS:
+        # Also used for a retry: leave at least one eligible independent reviewer.
+        candidates = [item for item in candidates if families - authors - {item["family"].casefold()}]
+    elif role in REVIEWERS:
+        if not authors and len(families) > 1:
+            # Allows a standalone preview. Actual handoffs pass the recorded author families.
+            planned_author = candidates[0]["family"]
+            authors = {planned_author.casefold()}
+        candidates = [item for item in candidates if authors and item["family"].casefold() not in authors]
+
+    if not candidates:
+        return dict(role=role, status="blocked", tier=tier,
+                    reason=f"No available {tier} model meets the role and family requirements",
+                    available_families=sorted(families))
+
+    model = candidates[0]
+    result = dict(role=role, status="selected", tier=tier, runtime=model["runtime"],
+                  model=model["model"], family=model["family"], effort=model.get("effort"),
+                  codex_speed=model.get("codex_speed"), available_families=sorted(families))
+    if planned_author:
+        result.update(preview=True, planned_author_family=planned_author)
+    return result
+
+
+def read_inventory(source):
+    models = json.load(source)
+    if not isinstance(models, list):
+        raise ValueError("expected a JSON array of launchable model entries")
+    for model in models:
+        if not isinstance(model, dict) or not all(
+            isinstance(model.get(key), str) and model[key].strip()
+            for key in ("runtime", "model", "family", "tier")
+        ) or model["tier"] not in EFFORT_TIERS:
+            raise ValueError("each model needs a runtime, model, family, and valid tier")
+    return models
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("role", choices=[*ROUTES, "v3-db-review"])
+    parser.add_argument("role", choices=ROLE_TIERS)
+    parser.add_argument("--inventory", type=argparse.FileType("r"),
+                        help="Fresh launchable model inventory as JSON. Use - for stdin.")
+    parser.add_argument("--runtime", action="append", default=[],
+                        help="Restrict to a runtime this launcher can use (repeatable)")
+    parser.add_argument("--author-family", action="append", default=[],
+                        help="Actual existing author family for this artifact (repeatable)")
     parser.add_argument("--demanding", action="store_true",
-                        help="Complex planning, thorough review, high-risk change, "
-                             "difficult test case or complex merge conflict")
-    parser.add_argument("--unavailable", choices=["grok", "codex", "gemini"],
-                        action="append", default=[], help="Confirmed outage (repeatable)")
+                        help="Prefer extra-high effort among eligible Strong models")
+    parser.add_argument("--unavailable", action="append", default=[],
+                        help="Unavailable runtime, model ID, or LLM family (repeatable)")
     args = parser.parse_args()
-    result = choose(args.role, args.demanding, args.unavailable)
-    print(json.dumps(result))
+    if args.inventory is None:
+        models, skipped = discover(args.runtime)
+    else:
+        try:
+            models = read_inventory(args.inventory)
+        except ValueError as exc:
+            parser.error(str(exc))
+        skipped = []
+    if args.runtime:
+        models = [model for model in models if model["runtime"] in args.runtime]
+    result = choose(args.role, models, args.demanding, args.unavailable, args.author_family)
+    print(json.dumps(dict(result, skipped=skipped)))
     return 0 if result["status"] == "selected" else 1
 
 

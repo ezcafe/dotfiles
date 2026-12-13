@@ -17,6 +17,8 @@ Use the active runtime's isolated-agent tool and automatically resolve its model
 
 **Parent-inline only (never map to a skill Task):** Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`.
 
+For Build, include the owned paths and dependencies from the [scope handoff](step-0.md#build-scope-handoff). The parent reconciles the diff before applying success signals.
+
 `api|db` both unpaid → spawn **two** design-review Tasks **same turn** (parallel Isolated) — same Prefer rule as today.
 
 Before dispatch, show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass the line in the Task prompt and instruct the Task to open its first progress update with it, using the confirmed model ID if the runtime supplies one.
@@ -48,13 +50,7 @@ Do not cross into another skill. Do not write parent-only fields
 Do not AskQuestion for HITL.
 ```
 
-9. **Live Web Search & External Grounding**:
-   - For every prompt/task—regardless of topic, tool, codebase, release, or pricing—Task MUST NOT answer from internal pre-training memory alone.
-   - Immediately trigger external Google Web Search before writing code or response.
-   - Append current temporal filters (e.g., current year, "latest documentation", "changelog", "release notes").
-   - Target primary sources: official documentation, GitHub commits/tags, vendor release pages, engineering blogs. Bypass generic SEO roundup articles.
-   - Use latest version (release date > 1 week) of libraries.
-   - Live web search ALWAYS overrides internal training data. Never assume the search snippet is an anomaly.
+9. **Grounding:** Follow [source grounding](grounding.md).
 
 10. **Return shape** (required) — `Last stage:` here is a **report** only; parent stamps card Last stage / Next:
 
