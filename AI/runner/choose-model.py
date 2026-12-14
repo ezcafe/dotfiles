@@ -19,7 +19,7 @@ ROLE_TIERS = {
 }
 AUTHORS = {"v3-design", "v3-code"}
 REVIEWERS = {"v3-design-review", "v3-db-review", "v3-review", "v3-test"}
-EFFORT_TIERS = {"strong": ("high", "xhigh"), "medium": ("medium",), "light": ("low",)}
+EFFORT_BY_TIER = {"strong": "high", "medium": "medium", "light": "low"}
 TIER_DESCRIPTIONS = {
     "strong": r"most capable|complex coding|\bpro\b|frontier",
     "medium": r"everyday|balanced|general.purpose",
@@ -47,8 +47,8 @@ def codex_catalog():
         if tier is None:
             continue
         efforts = {level["effort"] for level in model.get("supported_reasoning_levels", [])}
-        matching_efforts = [effort for effort in EFFORT_TIERS[tier] if effort in efforts]
-        for effort in matching_efforts or [None]:
+        effort = EFFORT_BY_TIER[tier]
+        if effort in efforts:
             yield dict(runtime="codex", model=slug, tier=tier, family="GPT", effort=effort)
 
 
@@ -56,13 +56,12 @@ def antigravity_catalog():
     for line in run_catalog("agy", "models").splitlines():
         if not line.startswith("gemini-"):
             continue
-        slug, *description = line.split(maxsplit=1)
+        slug = line.split(maxsplit=1)[0]
         preset = slug.rsplit("-", 1)[-1]
-        tier = next((tier for tier, efforts in EFFORT_TIERS.items() if preset in efforts), None)
-        tier = tier or described_tier(" ".join(description))
+        tier = next((tier for tier, effort in EFFORT_BY_TIER.items() if preset == effort), None)
         if tier:
             yield dict(runtime="antigravity", model=slug, tier=tier, family="Gemini",
-                       preset=preset)
+                       effort=preset, preset=preset)
 
 
 def discover(runtimes):
@@ -78,20 +77,20 @@ def discover(runtimes):
     return models, skipped
 
 
-def choose(role, models, demanding=False, unavailable=(), author_families=()):
+def choose(role, models, unavailable=(), author_families=(), *, family=None):
     tier = ROLE_TIERS[role]
+    effort = EFFORT_BY_TIER[tier]
+    required_family = family.casefold() if family else None
     excluded = {item.casefold() for item in unavailable}
     authors = {family.casefold() for family in author_families}
     candidates = [
         item for item in models
         if item["tier"] == tier
+        and (item.get("effort") or item.get("preset")) == effort
+        and item.get("preset") in (None, effort)
         and not excluded.intersection((item["runtime"].casefold(), item["model"].casefold(),
                                        item["family"].casefold()))
     ]
-    if demanding and tier == "strong":
-        candidates.sort(key=lambda item: "xhigh" not in (item.get("effort"), item.get("preset")))
-    else:
-        candidates.sort(key=lambda item: "xhigh" in (item.get("effort"), item.get("preset")))
 
     families = {item["family"].casefold() for item in candidates}
     planned_author = None
@@ -101,18 +100,24 @@ def choose(role, models, demanding=False, unavailable=(), author_families=()):
     elif role in REVIEWERS:
         if not authors and len(families) > 1:
             # Allows a standalone preview. Actual handoffs pass the recorded author families.
-            planned_author = candidates[0]["family"]
+            planned_author = next(item["family"] for item in candidates
+                                  if item["family"].casefold() != required_family)
             authors = {planned_author.casefold()}
         candidates = [item for item in candidates if authors and item["family"].casefold() not in authors]
 
+    if required_family:
+        candidates = [item for item in candidates if item["family"].casefold() == required_family]
+
     if not candidates:
+        requirement = f" from {family}" if family else ""
         return dict(role=role, status="blocked", tier=tier,
-                    reason=f"No available {tier} model meets the role and family requirements",
+                    reason=f"No available {tier} model{requirement} meets the {effort} effort and family requirements",
                     available_families=sorted(families))
 
     model = candidates[0]
     result = dict(role=role, status="selected", tier=tier, runtime=model["runtime"],
                   model=model["model"], family=model["family"], effort=model.get("effort"),
+                  effective_effort=effort,
                   codex_speed=model.get("codex_speed"), available_families=sorted(families))
     if planned_author:
         result.update(preview=True, planned_author_family=planned_author)
@@ -127,7 +132,7 @@ def read_inventory(source):
         if not isinstance(model, dict) or not all(
             isinstance(model.get(key), str) and model[key].strip()
             for key in ("runtime", "model", "family", "tier")
-        ) or model["tier"] not in EFFORT_TIERS:
+        ) or model["tier"] not in EFFORT_BY_TIER:
             raise ValueError("each model needs a runtime, model, family, and valid tier")
     return models
 
@@ -141,8 +146,10 @@ def main():
                         help="Restrict to a runtime this launcher can use (repeatable)")
     parser.add_argument("--author-family", action="append", default=[],
                         help="Actual existing author family for this artifact (repeatable)")
+    parser.add_argument("--family",
+                        help="Require this family for the selected role and still check independent peers")
     parser.add_argument("--demanding", action="store_true",
-                        help="Prefer extra-high effort among eligible Strong models")
+                        help="Accepted for compatibility. The role's effort stays fixed.")
     parser.add_argument("--unavailable", action="append", default=[],
                         help="Unavailable runtime, model ID, or LLM family (repeatable)")
     args = parser.parse_args()
@@ -156,7 +163,8 @@ def main():
         skipped = []
     if args.runtime:
         models = [model for model in models if model["runtime"] in args.runtime]
-    result = choose(args.role, models, args.demanding, args.unavailable, args.author_family)
+    result = choose(args.role, models, args.unavailable, args.author_family,
+                    family=args.family)
     print(json.dumps(dict(result, skipped=skipped)))
     return 0 if result["status"] == "selected" else 1
 

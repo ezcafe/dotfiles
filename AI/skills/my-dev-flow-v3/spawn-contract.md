@@ -21,7 +21,7 @@ For Build, include the owned paths and dependencies from the [scope handoff](ste
 
 `api|db` both unpaid → spawn **two** design-review Tasks **same turn** (parallel Isolated) — same Prefer rule as today.
 
-Before dispatch, show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass the line in the Task prompt and instruct the Task to open its first progress update with it, using the confirmed model ID if the runtime supplies one.
+Before dispatch, apply the [role's required effort](models.md#roles-and-tiers) through the launch tool or a verified fixed preset. Report a blocker if neither is available. Show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass the line in the Task prompt and instruct the Task to open its first progress update with the confirmed model ID and effort where available.
 
 Prompt **must** include:
 

@@ -4,19 +4,21 @@ Discover and select models at the start of every run, including resume on a diff
 
 ## Roles and tiers
 
-| Tier | Role | Family requirement |
-| --- | --- | --- |
-| **Strong** | Orchestrator | Any eligible strong model |
-| **Strong** | Design and Design Review | Different LLM families from each other, for example GPT for Design and Gemini for Design Review |
-| **Medium** | Code | A different LLM family from Review and Test |
-| **Medium** | Review and Test | A family different from Code. Review and Test may share a family |
-| **Light** | Merge | An eligible light model with the tools needed for approved Git actions |
+| Tier | Effort | Role | Family requirement |
+| --- | --- | --- | --- |
+| **Strong** | `high` | Orchestrator | Any eligible strong model |
+| **Strong** | `high` | Design and Design Review | Different LLM families from each other, for example GPT for Design and Gemini for Design Review |
+| **Medium** | `medium` | Code | A different LLM family from Review and Test |
+| **Medium** | `medium` | Review and Test | A family different from Code. Review and Test may share a family |
+| **Light** | `low` | Merge | An eligible light model with the tools needed for approved Git actions |
 
 The tier follows the owning subflow, including bundled stages, retries, API/DB design reviews, smoke, and fixes. Two aliases, sizes, or effort presets from the same LLM line do not establish family independence. For example, two GPT variants are both GPT. Use runtime metadata to identify the underlying family when the selector is an alias.
 
+Use the exact effort in the table for launch and retry. `low` is reserved for Merge. Reject `xhigh`, `max`, and other efforts. If the launch tool cannot apply the required setting, use a verified fixed preset with the required effort or report the blocker.
+
 ## Orchestrator startup
 
-Select a Strong model in the session or launcher when it supports selection. If the session is already fixed, report its actual model and any known or unverified tier mismatch in the [startup line](#startup-line). Do not claim to have changed the active model. For a solo entry, announce the active session model against the role's tier.
+Select a Strong model with `high` effort in the session or launcher when it supports selection. If the session is already fixed, report its actual model and any known or unverified tier or effort mismatch in the [startup line](#startup-line). Do not claim to have changed the active model. For a solo entry, announce the active session model against the role's tier and effort.
 
 ## Resolve and launch
 
@@ -37,12 +39,14 @@ Select a Strong model in the session or launcher when it supports selection. If 
 
 ### Runner picker
 
-In the dotfiles repo, run `python3 AI/runner/choose-model.py <role>` for a fresh discovery of the local Codex and Antigravity catalogs. The picker uses available catalog descriptions and provider presets to classify candidates. The active launch tool still determines which selectors it can use. Pass `--runtime` for each runtime the launcher can use. For other runtimes, custom models, or a narrower launch allowlist, pass the current launchable inventory with `--inventory -` using a JSON array of entries with `runtime`, `model`, `family`, and `tier` (`strong`, `medium`, or `light`). Supply `effort` where the launcher needs it. Build that inventory from the active setup each run.
+In the dotfiles repo, run `python3 AI/runner/choose-model.py <role>` for a fresh discovery of the local Codex and Antigravity catalogs. The picker uses available catalog descriptions and provider presets to classify candidates. The active launch tool still determines which selectors it can use. Pass `--runtime` for each runtime the launcher can use. For other runtimes, custom models, or a narrower launch allowlist, pass the current launchable inventory with `--inventory -` using a JSON array of entries with `runtime`, `model`, `family`, and `tier` (`strong`, `medium`, or `light`). Each entry also needs the supported `effort` to pass to the launcher, or a verified `preset` when the selector encodes the effort. Build that inventory from the active setup each run.
 
 For Design Review, DB Review, Review, and Test, pass `--author-family` for every actual author family recorded for the artifacts under review. A result marked `preview` is only a proposed pairing before authoring. On a launch rejection, refresh and retry with `--unavailable` for the rejected selector. A run with only one eligible family can use it for unpaired roles. For paired roles, report the missing independent peer and use the existing explicit exception path.
 
+When a role requires a specific family, pass `--family` with its name. Keep independent peer runtimes in the inventory so the picker can confirm the pairing before authoring.
+
 ## Startup line
 
-Before each launch, the parent shows the user `<role or stage> | Model: <model ID or selector> | Reason: <selection reason>`. Include the tier and, where applicable, the family pairing or fallback. Give the Task that line for its first progress update.
+Before each launch, the parent shows the user `<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <selection reason>`. Include the tier and, where applicable, the family pairing or fallback. Give the Task that line for its first progress update. For an already-running session with a fixed effort, report its actual effort or `effort unavailable` if the runtime does not expose it.
 
 Show the exact ID when it is known. For an alias or tier with no confirmed ID, use `<selector> (resolved by runtime)`. If the host chooses the model and hides its ID, use `runtime default (ID unavailable)` or `inherited session model (ID unavailable)` as applicable. If launch metadata reveals the actual ID or a substitution, update the user with the actual model and use it in the Task's first update when available. For orchestrator and solo startup, show the active session ID and selection reason, or `session model (ID unavailable)` when hidden.

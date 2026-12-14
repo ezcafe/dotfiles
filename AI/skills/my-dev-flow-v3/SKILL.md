@@ -23,7 +23,7 @@ Inspired by APEX step loading, brainstorm hard-gates, frontier grilling, TDD iro
 
 ## Start (Step 0)
 
-Open the orchestrator’s first user-visible update with its model and selection reason, including when a new agent resumes a run. Use a Strong model and follow the [startup guidance](models.md#orchestrator-startup).
+Open the orchestrator’s first user-visible update with its model, effort, and selection reason, including when a new agent resumes a run. Use a Strong model at `high` effort and follow the [startup guidance](models.md#orchestrator-startup).
 
 Follow [step-0.md](step-0.md). Honor **Load budget** (SoT there — not restated).
 
@@ -53,6 +53,7 @@ Follow [step-0.md](step-0.md). Honor **Load budget** (SoT there — not restated
 8. **No code lint for this skill** — markdown checklists only (no Python/JS skill linters).
 9. **Isolated subflows** — orchestrator spawns a fresh skill Task (open [spawn-contract.md](spawn-contract.md) — map inlined; After = step-0 After Task); parent does not run skill-mapped stages inline.
 10. **Grounding** — follow [source grounding](grounding.md) when evidence is needed.
+11. **Model effort** — Strong uses `high`, Medium uses `medium`, and Merge alone uses `low`. Never select `xhigh` or `max`, including on retries. Apply the [role mapping and launch rules](models.md#roles-and-tiers).
 
 ## Routing
 
