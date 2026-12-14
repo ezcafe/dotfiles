@@ -1,6 +1,6 @@
 # Golden: Pre-Build Prefer order (F1 / F2 / F5 / F6 / F10 / F11 / F12)
 
-**SoT:** [../derive-next.md](../derive-next.md) + [../derive-next-pre.md](../derive-next-pre.md) Pre-Build first-match.  
+**SoT:** [../turn-loop.md](../turn-loop.md) + [../turn-loop.md](../turn-loop.md) Pre-Build first-match.  
 **Seed habit:** Step 0 writes **only** `00-run.md` — no stub `02b` / `03` / `04` ([../step-0.md](../step-0.md)).
 
 ## F1 — Grill open before ¬ Design present → `design`
@@ -21,7 +21,7 @@
 **Setup:** After Step 0 (only `00-run`); ideation paid; ¬ Design present; none of {`02-analysis`, `03`, `04`} on disk (true cold start — ¬(all three present) ≠ cold start); **Grill unpaid**.  
 **Prefer:** `design-phase` — **not** `design-verify-phase` / `grill`.  
 **Same Prefer** when Notes `grill-skip` (Grill closed) + still ¬ Design present / none of {`02-analysis`, `03`, `04`} on disk — Prefer `design-phase`, **not** `design-verify-phase` (unsafe: ¬ Design present).  
-**Same Prefer** when `03` missing or Result ≠ `done` (incomplete Design — partial set) ∧ ¬ (**Grill open** ∧ ¬carve) — Prefer `design-phase` before `design-verify-phase` ([../derive-next-pre.md](../derive-next-pre.md) incomplete Design row; not cold-start carve alone).  
+**Same Prefer** when `03` missing or Result ≠ `done` (incomplete Design — partial set) ∧ ¬ (**Grill open** ∧ ¬carve) — Prefer `design-phase` before `design-verify-phase` ([../turn-loop.md](../turn-loop.md) incomplete Design row; not cold-start carve alone).  
 **Mid-open (Mode simple):** **Grill open** ∧ ¬carve (e.g. any of {`02-analysis`, `03`, `04`} on disk, **or** `02b` Result `skipped`/`needs-round`/`pending` ∧ ¬Notes `grill-skip`) → Prefer `grill` — **not** re-`design-phase`.  
 **Do not:** Pre-seed stub `03` / `02b` `pending` then Prefer `design-verify-phase` or treat Grill closed without Notes `grill-skip` / Result `frontier-empty` (Result `skipped` alone never closes).
 
@@ -32,11 +32,11 @@
 **After** (same turn as Task complete): Run-log `design-update — settle-gen:<N>` **and** set **ALL** `03a*` → **`pending`** (not only `needs update` — same as backloop invalidate) — else Prefer loops on `design-update`. Then Prefer unpaid Isolated → else `design-review`. Mode simple: Prefer `design-verify-phase` only.  
 Same entry under Notes `design-backloop` / **backloop rewrite unpaid** when **Grill closed** ([../design-backloop.md](../design-backloop.md) · [design-backloop-after-build.md](design-backloop-after-build.md)).  
 **While Grill open** (backloop or `needs update`): Prefer `grill` first — **not** `design-update`.  
-**Unsafe while Notes `design-stale`:** do **not** Prefer Isolated / design-review / design-verify / design-update — Prefer **Grill open** → `grill` first, then unpaid among **Analyze unpaid** → **Grill unpaid** → **design unpaid under design-stale** (Upgrade sets `03` → `pending`; Prefer rewrite even if prior `done` — [../step-0.md](../step-0.md) · [../derive-next.md](../derive-next.md)). See F11 / F12.
+**Unsafe while Notes `design-stale`:** do **not** Prefer Isolated / design-review / design-verify / design-update — Prefer **Grill open** → `grill` first, then unpaid among **Analyze unpaid** → **Grill unpaid** → **design unpaid under design-stale** (Upgrade sets `03` → `pending`; Prefer rewrite even if prior `done` — [../step-0.md](../step-0.md) · [../turn-loop.md](../turn-loop.md)). See F11 / F12.
 
 ## F5 — ideation unpaid
 
-**ideation unpaid** = ¬Notes `ideation-skip` **and** ¬Notes `ideation-confirmed`. Paid = Notes `ideation-confirmed` + provenance (`user:"…" ≥12 chars`) **or** Notes `ideation-skip` (parent after Parent-relay **or** labeled solo after AskQuestion — Stages return candidates only; no Prefer on waive — [../hitl.md](../hitl.md) · [../solo-entry.md](../solo-entry.md)).
+**ideation unpaid** = ¬Notes `ideation-skip` **and** ¬Notes `ideation-confirmed`. Paid = Notes `ideation-confirmed` + provenance (`user:"…" ≥12 chars`) **or** Notes `ideation-skip` (parent after Parent-relay **or** labeled solo after AskQuestion — Stages return candidates only; no Prefer on waive — [../hitl.md](../hitl.md) · [../hitl.md](../hitl.md)).
 
 | Mode | Prefer |
 |------|--------|
@@ -66,7 +66,7 @@ Mode full:
 **Setup:** Mid-run Upgrade simple→full writes card **Mode = full** (+ drop skip-review → lite|full if set — [../step-0.md](../step-0.md)); parent **or** labeled solo Notes `design-stale`; Gate A + skim paid; **Grill closed** (Notes `grill-skip` **or** `02b` Result `frontier-empty`); **Analyze unpaid** (`02-analysis` missing **or** Result ≠ `done`, or optionally invalidated → `pending`); `03` Result `pending` (Upgrade invalidate). Prefer assumes **Mode full** (Mode simple Prefer rows do **not** apply).  
 **Prefer:** `analyze` (Analyze unpaid) — **not** Isolated / design-review / design-update / gate-b / build.  
 **After** Analyze paid + Grill closed + still Notes `design-stale` → Prefer **design unpaid under design-stale** → `design` rewrite (even if prior `03` looked `done` before Upgrade).  
-**Clear:** parent **or** labeled solo clears Notes only after Mode-full `design` + `03` Result `done` (`candidate clear design-stale` — [../hitl.md](../hitl.md) · [../solo-entry.md](../solo-entry.md)).
+**Clear:** parent **or** labeled solo clears Notes only after Mode-full `design` + `03` Result `done` (`candidate clear design-stale` — [../hitl.md](../hitl.md) · [../hitl.md](../hitl.md)).
 
 ## F12 — design-stale + Grill open → `grill` first
 

@@ -1,86 +1,74 @@
-# HITL — human in the loop
+# HITL, ownership, Decision N
 
-**SoT for:** Parent-only consent, Notes↔provenance pairs, honesty residual, **Parent-relay** (orchestrated) vs solo conversational HITL. `card-override` → Unsafe jumps SoT only ([derive-next.md](derive-next.md)).
+## Ownership (Orchestrated vs Solo)
 
-## Parent-relay (orchestrated Option B) — SoT
+- **Orchestrated subagent:** never asks user directly; write questions to artifact + `Blocked / questions for user` + hard stop `hitl:<kind>` ([spawn-contract.md](spawn-contract.md)). Never writes parent-only fields on `00-run.md`; returns `candidate …` / `proposed Has` only.
+- **Solo runner:** acts as both stage and orchestrator; asks user directly and stamps `00-run.md` only **after** user answers or verification (never invent quotes).
 
-When the parent spawns an isolated skill Task ([spawn-contract.md](spawn-contract.md); [subagents.md](subagents.md) optional narrative only):
+### Parent-only fields on `00-run.md`
 
-1. **Task never AskQuestion** (or otherwise chat the user) for HITL / consent / frontier answers.  
-2. Task writes questions into the artifact **and** Return shape `Blocked / questions for user`.  
-3. Task **hard-stops** (Stop reason `hitl:<kind>`).  
-4. **Parent** presents questions to the user; stamps Notes + provenance when required.  
-5. Parent re-spawns a **fresh** Task after answers ([spawn-contract.md](spawn-contract.md) HITL re-entry).
+- `Status`, `Last stage`, `Next`, `Round`, `Pending parallel`, `Pre-dispatch baseline`, `Owned files`, `Author families`
+- `Gate B settle gen`, `Gate B approved`, `Build armed`, `Gate B settled after backloop`, `gate-b auto — gen:<N>`
+- `Gate C approved`
+- `Has UI / API / DB / auth/PII/schema`, `Review profile` drops
+- `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`
+- `Stale flags` (and legacy lifecycle Notes): `design-stale`, `design-backloop`, `review-stale`, `test-stale`, `waiting — <reason>` *(never set `design-stale` on Mode `simple` — upgrade first)*
+- Waivers/consents/escapes: `ideation-confirmed`, `ideation-skip`, `grill-skip`, `04a skipped`, `tiny-contract-tweak`, `has-flip — …`, `smoke-pass`, `smoke re-run`, `docs-only`, `smoke-waive`, `gate-c-test-override`
 
-**Orchestrated Task** = `candidate …` only + Parent-relay — never stamps Notes / provenance / Status / Last stage / Next / verify.
+### Stale flag clear rules
 
-## Labeled solo carve — SoT
+| Flag | Clear only when |
+|------|-----------------|
+| `design-stale` | Mode-full `design` rewrites `03-design.md` with `Result: done` ([step-0.md](step-0.md#mid-run-upgrade)) |
+| `design-backloop` | Design clean + `04a ok` + `Gate B settled after backloop: yes` ([design-backloop.md](design-backloop.md)) |
+| `review-stale` | Review re-run after rebuild `Last verify-pass at` + Review clean (or `N/A` on `skip-review` — [verify.md](verify.md)) |
+| `test-stale` | Matching test/smoke run after rebuild `Last verify-pass at` + passing Result + current acceptance evidence ([verify.md](verify.md)) |
+| `waiting — <reason>` | Blocking answer, Build arm, or remaining Gate C approval received |
 
-When the user runs a subflow **alone** ([solo-entry.md](solo-entry.md)):
+## Solo subflow entry
 
-1. Solo **may** AskQuestion / settle frontier same turn.  
-2. After answers: solo stamps **Notes+provenance** (consent / waiver / ideation-confirmed / ideation-skip / grill-skip / `tiny-contract-tweak` / Gate B·C / escape tokens) — same pairs as Notes↔provenance below.  
-3. Solo acting as orchestrator also stamps Status / Last stage / Next / verify / lifecycle / card Has per Always §8 ([preflight.md](preflight.md)).  
-4. Do **not** invent quotes. Honesty residual still applies.
+1. Start first user-visible update with [startup line](models.md#startup-line).
+2. Require `Mode`, `Review profile`, `Gate B settle gen`, `Has` flags on `00-run.md`.
+3. Follow [turn-loop.md](turn-loop.md) checks and routing.
+4. Apply parent-only writes only after user confirmation or verification.
+5. If Next belongs to another skill, open its stage file(s) from [turn-loop.md](turn-loop.md#stage-map-and-files) or hard-stop `skill-boundary:<id>`.
 
-“Stay running / settle frontier same turn” applies to **solo** only — **not** orchestrated Task runs.
+## Notes and Provenance pairs
 
-## Parent-only (Tasks must never write)
+Never invent user quotes. Every consent/waiver/escape Note requires a matching `Provenance` entry:
 
-- Gate B approved / veto / Build armed / `gate-b auto — gen:<N>`  
-- Gate C approved (named actions)  
-- Waiver / escape / consent Notes: `docs-only`, `smoke-waive`, `gate-c-test-override`, `smoke-pass` (alias `smoke-pass (re-run)`), `smoke re-run`, `has-flip — …`, `tiny-contract-tweak`, `ideation-skip` / preferred `ideation skipped — <reason>`, `ideation-confirmed`, `grill-skip` / preferred `grill skipped — <reason>`, `04a skipped` / `04a skipped — <reason>`  
-- **Lifecycle Notes (set + clear):** `design-stale`, `design-backloop`, `review-stale`, `test-stale`, `waiting — <reason>` — **Orchestrated Task:** return `candidate …` only; parent sets and clears. **Labeled solo** acting as orchestrator may set/clear ([step-0.md](step-0.md) Upgrade · [design-backloop.md](design-backloop.md) · [verify.md](verify.md) Stale · [resume.md](resume.md) · [solo-entry.md](solo-entry.md))  
-- Card **Has** flags (`Has UI` / `Has API` / `Has DB` / `Has auth/PII/schema`) — **Orchestrated Task:** return `proposed Has: …` only; parent applies. **Labeled solo** applies when acting as orchestrator ([lenses.md](lenses.md) · [preflight.md](preflight.md) Always §4 · [solo-entry.md](solo-entry.md))  
-- Provenance lines on `00-run.md`  
-- Round bumps, **Status lifecycle** (stamp from `candidate Status: done|paused` after merge / pause signals — **Orchestrated Task** never writes Status; parent **or** labeled solo stamps), **Gate B settle gen** bumps  
-- Profile drop (e.g. skip-review → lite on Has flip)  
-- **Card pipeline fields:** **Last stage**, card **Next** — **Orchestrated:** parent after Task ([preflight.md](preflight.md) Always §8 · [step-0.md](step-0.md) After Task); Return shape may *report* `Last stage: <id>` — Tasks never write those card fields. **Labeled solo** stamps when acting as orchestrator ([solo-entry.md](solo-entry.md))  
-- **Verify stamp fields:** `Last Verify`, `Last verify-pass at`, `Last verify settle-gen` — **Orchestrated:** parent on stage `Result: verify-pass` ([verify.md](verify.md) · [preflight.md](preflight.md) Always §8); stages return Result only. **Labeled solo** stamps when acting as orchestrator ([solo-entry.md](solo-entry.md))  
+| Token / Approval | Provenance key | Required proof |
+|------------------|----------------|----------------|
+| `Gate B approved` (blocking) | `gate-b-approved` | `user: "<exact words ≥12 chars>"` |
+| `Gate C approved` | `gate-c-approved` | `user: "<exact words ≥12 chars>"` |
+| `docs-only` / `smoke-waive` / `gate-c-test-override` | same key | `user: "<exact words ≥12 chars>"` |
+| `smoke-pass` (alias `smoke-pass (re-run)`) | `smoke-pass-rerun` | `evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>` |
+| `ideation-confirmed` | `ideation-confirmed` | `user: "<exact words ≥12 chars>"` |
+| `ideation-skip` / `ideation skipped — <reason>` | `ideation-skip` | `user: "<exact words ≥12 chars>"` or skip/spike evidence |
+| `grill-skip` / `grill skipped — <reason>` | `grill-skip` | `user: "<exact words ≥12 chars>"` or skip evidence |
+| `04a skipped` / `04a skipped — <reason>` | `04a-skipped` | `user: "<exact words ≥12 chars>"` |
+| `tiny-contract-tweak — <reason>` | `tiny-contract-tweak` | `user: "<exact words ≥12 chars>"` or tiny approval evidence |
+| `gate-b auto — gen:<N>` | *(token itself)* | `Notes` or `Run log` matching current `Gate B settle gen` |
+| `Build armed: yes — gen:<N>` | *(card field)* | `Build armed` + `Run log` arm matching current `Gate B settle gen` |
 
-**Ownership rule:** **Orchestrated Task** → return signal only (`proposed Has: …`, `Has flip detected`, `candidate Status: done|paused`, `candidate tiny-contract-tweak`, `candidate ideation-skip`, `candidate ideation-confirmed`, `candidate grill-skip`, `candidate 04a skipped`, `candidate design-stale`, `candidate design-backloop`, `candidate review-stale`, `candidate test-stale`, `candidate waiting — <reason>`, `candidate clear design-stale`, `candidate clear review-stale`, `candidate clear test-stale`, `candidate clear waiting`, …) + Parent-relay — never write those Notes, card Has, Status, Last stage, Next, verify stamps, or clear lifecycle Notes. **Parent** (after Parent-relay / applying After signals) **or labeled solo** (acting as orchestrator — after AskQuestion / when applying After signals) writes the Notes / settle / provenance / profile-drop / card Has / Status / **Last stage** / card **Next** / verify stamp fields above ([solo-entry.md](solo-entry.md) · labeled solo carve).
+## Gate tiers
 
-**`candidate design-stale` ban:** parent applies Notes `design-stale` **only** with card **Mode = full** (same turn as Mid-run Upgrade — [step-0.md](step-0.md)). Mode simple ∧ `candidate design-stale` → Decision N / Upgrade first; never set Notes `design-stale` on a simple card.
+- **Gate A:** Soft (escalate Decision N).
+- **Grill:** Orchestrated = Parent-relay each frontier round; Solo = ask in chat before Design ([grill.md](grill.md)).
+- **Gate B:** `full` = blocking; `simple` = `auto` iff `API=DB=auth=no` explicit, else blocking ([gate-b.md](gate-b.md)).
+- **Gate C:** Always blocking ([gate-c.md](gate-c.md)).
 
-### Lifecycle clear predicates (parent / labeled solo as orchestrator)
+## Decisions and max rounds
 
-| Notes | Clear only when |
-|-------|-----------------|
-| `design-stale` | Mode-full `design` + `03` rewrite Result `done` ([step-0.md](step-0.md) Upgrade). While set: Prefer **Grill open** → `grill` first, then unpaid among **Analyze unpaid** → **Grill unpaid** → **design unpaid under design-stale** ([derive-next-defs-pre.md](derive-next-defs-pre.md) · [derive-next-pre.md](derive-next-pre.md)) |
-| `design-backloop` | Design clean ∧ **04a ok** ∧ **Gate B settled post-Notes** ([design-backloop.md](design-backloop.md) · [derive-next-defs-pre.md](derive-next-defs-pre.md)) |
-| `review-stale` | [verify.md](verify.md) Stale lite/full clear (skip-review: N/A clear) |
-| `test-stale` | [verify.md](verify.md) Stale clear rules met |
-| `waiting — <reason>` | Wait reason resolved (user answer / Build arm / remaining Gate C named yes) — Stages return `candidate waiting — …` / `candidate clear waiting` only ([resume.md](resume.md) · [derive-next-post.md](derive-next-post.md)) |
+When **Decision N** triggers, explain options clearly with concrete examples (`Decision 1`, `Option 1` / `Option 2` / `Option 3` — **What / Example / Pros / Cons / Recommendation**). Parent is sole `Round` owner.
 
-## Notes ↔ provenance
+| Trigger | Action |
+|---------|--------|
+| Gate A escalates / `verify-fail` ×3 / review or test fix ×3 | Ask Decision N (never invent `ok` or waive `lite`/`full`). |
+| Design backloop | Run [design-backloop.md](design-backloop.md). |
+| Mid-run upgrade to `full` | Run [step-0.md](step-0.md#mid-run-upgrade). |
+| User asks `skip-review` on `full` or `lite`/`full` | Ask Decision N (stay vs `simple`+`skip-review` if all 4 `Has`=`no`). |
+| `skip-review` missing Smoke or escape | Run [verify.md](verify.md#skip-review-ordered-recovery). |
+| Mode `full` task count ≥25 / out-of-scope Build edit | Ask Decision N. |
 
-Every escape / approval Note that unlocks a Prefer path needs a matching provenance entry:
-
-| Notes token | Provenance key | Form |
-|-------------|----------------|------|
-| Gate B approved (blocking settle) | `gate-b-approved` | `user: "<exact words ≥12 chars>"` |
-| Gate C named yes | `gate-c-approved` | `user: "<exact words ≥12 chars>"` |
-| `docs-only` / `smoke-waive` / `gate-c-test-override` | same id | `user: "…"` |
-| `smoke-pass` (alias `smoke-pass (re-run)`) | `smoke-pass-rerun` | **Evidence** after Smoke Task: `evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>` — **no fake user quote**. Used on **first-pass and Prefer-re-smoke** independent Smoke success. Canonical Notes token = `smoke-pass`; alias `(re-run)` only ([verify.md](verify.md)) |
-| `ideation-skip` / `ideation skipped — <reason>` | `ideation-skip` | `user: "<exact words ≥12 chars>"` **or** evidence of user skip ideation / approved throwaway — Stages return `candidate ideation-skip` only ([brainstorm.md](brainstorm.md)) |
-| `ideation-confirmed` | `ideation-confirmed` | `user: "<exact words ≥12 chars>"` — parent after Parent-relay **or** labeled solo after AskQuestion; Stages return `candidate ideation-confirmed` only ([brainstorm.md](brainstorm.md) · [solo-entry.md](solo-entry.md)) |
-| `grill-skip` / `grill skipped — <reason>` | `grill-skip` | `user: "<exact words ≥12 chars>"` **or** evidence of user skip grill — Stages return `candidate grill-skip` only ([grill.md](grill.md)) |
-| `04a skipped` / `04a skipped — <reason>` | `04a-skipped` | `user: "<exact words ≥12 chars>"` (named yes) — Stages return `candidate 04a skipped` only |
-| `tiny-contract-tweak` / `tiny-contract-tweak — <reason>` | `tiny-contract-tweak` | `user: "<exact words ≥12 chars>"` **or** evidence of user tiny-approve — Stages return `candidate tiny-contract-tweak` only ([lenses.md](lenses.md) Tiny) |
-| `gate-b auto — gen:<N>` | *(token itself)* | Notes **or** Run-log line with **current** settle gen — no user quote |
-| Build armed (async settle) | *(card field)* | `**Build armed:** yes` + Run-log arm for current settle gen after veto window — no user quote |
-
-Do **not** invent quotes. Honesty residual: markdown shape ≠ cryptographic proof.
-
-## Tiers
-
-| Gate | Default |
-|------|---------|
-| Gate A | Soft (escalate Decision N) |
-| Grill | **Orchestrated:** Parent-relay — Task hard-stops each frontier round; parent presents; re-spawn ([spawn-contract.md](spawn-contract.md)). **Solo:** async-notify → stay running; settle frontier same turn — do **not** advance to Design while Grill open ([grill.md](grill.md)) |
-| Gate B | Mode full = **blocking**; Mode simple = **auto** only when API=no ∧ DB=no ∧ auth/PII/schema=no (explicit `no`); else **blocking** (yes **or** unknown). Async-notify only when user asks for a veto window on the low-risk auto path ([gate-b.md](gate-b.md)) |
-| Gate C | Always **blocking** |
-
-## card-override
-
-Allowed only for Next↔derive mismatch. **Cannot** waive Unsafe jumps — full non-waive set is SoT in [derive-next.md](derive-next.md) (do not restate here).
+`card-override`: fixes `00-run.md` `Next` mismatch only; never waives [turn-loop.md](turn-loop.md#always-on-safety-checks).

@@ -9,18 +9,18 @@
 | Token | Meaning |
 |-------|---------|
 | `clean` | Zero Critical/Major — paid |
-| `needs update` | Critical/Major open — unpaid under **design-update unpaid** ([../../my-dev-flow-v3/derive-next-defs-pre.md](../../my-dev-flow-v3/derive-next-defs-pre.md)); **allowed to write** |
+| `needs update` | Critical/Major open — unpaid under **design-update unpaid** ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)); **allowed to write** |
 | `skipped` | Has API = no or Notes `tiny-contract-tweak` — never invent empty file to skip (`unknown` ≠ skip) |
 | `pending` | Unpaid / invalidated |
 
-Parallel sibling / next stage — parent Prefer only ([../../my-dev-flow-v3/derive-next-pre.md](../../my-dev-flow-v3/derive-next-pre.md)).
+Parallel sibling / next stage — parent Prefer only ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).
 
-**After:** Return Result → **Hard stop** — do **not** Prefer Next. Parent pays Run-log only after `design-update` Task complete ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/design-backloop.md) · [../../my-dev-flow-v3/preflight.md](../../my-dev-flow-v3/preflight.md) Always §8 · [../../my-dev-flow-v3/derive-next-pre.md](../../my-dev-flow-v3/derive-next-pre.md)).
+**After:** Return Result → **Hard stop** — do **not** Prefer Next. Parent pays Run-log only after `design-update` Task complete ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/design-backloop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) Always §8 · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).
 
 ## FIRST
 
-1. ¬ **Design present** → `Result: blocked — Design not present` ([../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) · [../../my-dev-flow-v3/handoffs.md](../../my-dev-flow-v3/handoffs.md)).  
-2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) · [../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) unsafe jumps).  
-3. Notes `design-stale` → `Result: blocked — design-stale` ([../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) unsafe jumps).  
-4. **design-update unpaid** → `Result: blocked — design-update unpaid` ([../../my-dev-flow-v3/derive-next.md](../../my-dev-flow-v3/derive-next.md) · [../../my-dev-flow-v3/handoffs.md](../../my-dev-flow-v3/handoffs.md)).  
+1. ¬ **Design present** → `Result: blocked — Design not present` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).  
+2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) unsafe jumps).  
+3. Notes `design-stale` → `Result: blocked — design-stale` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) unsafe jumps).  
+4. **design-update unpaid** → `Result: blocked — design-update unpaid` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).  
 5. Else proceed.

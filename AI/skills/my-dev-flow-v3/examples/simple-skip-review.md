@@ -1,8 +1,14 @@
-# Golden: simple skip-review
+# Example: simple skip-review
 
-1. Step 0 → Mode simple, skip-review (Has UI/API/DB/auth/PII/schema all explicit `no` — not seed `unknown`) — seed **only** `00-run.md`  
-2. Spawn design Task → hard-stop ideation HITL → parent after Parent-relay **or** labeled solo after AskQuestion Notes `ideation-confirmed` + provenance (or `ideation-skip`) → re-spawn `design-phase` ([../hitl.md](../hitl.md) · [../solo-entry.md](../solo-entry.md))  
-3. Prefer `design-phase` → design-verify clean → Prefer `tdd-review` if **04a unpaid / dirty**; else Prefer `gate-b` when **04a ok** → Gate B auto (API=no ∧ DB=no ∧ auth/PII/schema=no) → Build  
-4. Prefer unpaid independent Smoke **while Smoke unpaid only** → `Smoke source: Smoke-Task`; parent **or** labeled solo Notes **`smoke-pass`** + provenance **`smoke-pass-rerun`** (evidence) — **same token on first-pass and Prefer-re-smoke** (alias `smoke-pass (re-run)` only). **Smoke fail is not this step** — Prefer `fix-tests` first, then Prefer-re-smoke after `fix-tests` + verify-pass ([smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md) · [prefer-order-post-build.md](prefer-order-post-build.md) F3 · [../verify.md](../verify.md) Skip-review ordered recovery).  
-5. Prefer paid (**skip-review Prefer paid**): **Lenses clean** (vacuous when plan=`none` ∧ ¬ missing required) + Tests success (verify-pass + Smoke-Task + that escape pair + stale cleared) → Prefer `gate-c` (or `merge` if merge already ∈ approved)
-6. Else Decision N ([../decisions.md](../decisions.md)): **split** — Smoke unpaid → stay + ask escape **or run Smoke** vs drop → lite; `Smoke source: Smoke-Task` set ∧ only escape missing → stay + ask escape vs drop → lite (**not** run Smoke). Named yes.
+**Scenario:** Updating copy or a config constant with **all four** `Has` flags explicitly `no` (`UI=no`, `API=no`, `DB=no`, `auth/PII/schema=no`).
+
+1. **Step 0:** Seed `00-run.md` only with `Mode: simple`, `Review profile: skip-review`, and explicit `no | no | no | no` (never leave `unknown` on `skip-review`).
+2. **Ideation & Design:** Run `ideation` (Parent-relay → `ideation-confirmed` or `ideation-skip` + provenance) → `design-phase` → `design-verify-phase` (`clean`). Run `tdd-review` only if `04-tasks.md` has entries under `## Planned tests` and `04a` is unpaid/dirty; otherwise advance to `gate-b`.
+3. **Gate B (auto) → Build:** Parent stamps `gate-b auto — gen:0` and spawns `build` → `Result: verify-pass`. Even if `build` sets `Smoke source: Build-verify`, that does **not** satisfy `skip-review`.
+4. **Independent Smoke:** [turn-loop.md](../turn-loop.md) routes to `smoke` (`my-dev-flow-v3-test`).
+   - On `smoke-pass` (`Smoke source: Smoke-Task` on `06-test-log.md`), parent stamps `Notes: smoke-pass` + `Provenance: smoke-pass-rerun` (`evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=0`).
+   - *(Note: if Smoke instead fails with `smoke-fail`, route to `fix-tests` first, and only re-run `smoke` after `fix-tests` ends in `verify-pass` — see [smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md).)*
+5. **Gate C → Merge:** With `Last Verify: verify-pass`, `Smoke source: Smoke-Task`, the `smoke-pass` ↔ `smoke-pass-rerun` pair, and `Lenses clean`, parent runs `gate-c` for explicit approval and spawns `merge`.
+6. **If Smoke or escape is missing (Decision N):**
+   - If Smoke is still unpaid, ask the user whether to record a named escape waiver (`docs-only` / `smoke-waive`) **or** run `smoke`.
+   - If `Smoke-Task` already ran and only the escape pair is missing, ask to record the escape vs drop profile to `lite` (never drop profile or write waivers without user consent).

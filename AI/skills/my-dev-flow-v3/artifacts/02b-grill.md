@@ -2,13 +2,13 @@
 
 **Result:** pending | needs-round | frontier-empty
 
-**Grill open** = ¬Notes `grill-skip` ∧ (no `02b` ∨ Result ≠ `frontier-empty`) (incl. template **`pending`** alone — does not close). **Closed** on Notes `grill-skip` (parent after Parent-relay **or** labeled solo after AskQuestion) **or** Result `frontier-empty` only — Result `skipped` does **not** close — [../grill.md](../grill.md) · [../derive-next.md](../derive-next.md) · [../solo-entry.md](../solo-entry.md) · [../hitl.md](../hitl.md).
+Grill is open until **Result** is `frontier-empty` or `00-run.md` Notes has `grill-skip` with provenance ([grill.md](../grill.md) · [turn-loop.md](../turn-loop.md) · [hitl.md](../hitl.md)). `pending` or `skipped` in this file does not close Grill.
 
 ## Round log
 
 ### Round 1
 
-(Q format per grill.md)
+(Question format per [grill.md](../grill.md))
 
 ## Material decisions
 

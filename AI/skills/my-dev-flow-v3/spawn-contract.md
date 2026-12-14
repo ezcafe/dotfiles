@@ -1,79 +1,67 @@
-# Spawn contract (parent → Task) — SoT
+# Spawn contract (parent → isolated subagent)
 
-**Load budget §5:** open this file when Next maps to a subflow skill. The skill map and required hard-stop list are below. Use [models.md](models.md) to resolve the launch model. The After Task checklist is in [step-0.md](step-0.md) and [preflight.md](preflight.md) Always §8. [Subagents](subagents.md) is optional background.
+Open with [models.md](models.md) whenever Expected Next maps to a subflow skill. Spawn a **fresh** isolated subagent (`Task` / `invoke_subagent` / `spawn_agent` / `Agent`) on every skill entry or re-entry after hard stop / HITL. Keep execution in the current environment unless user requests cloud or best-of-N.
 
-Use the active runtime's isolated-agent tool and automatically resolve its model from [models.md](models.md). A **Task** is a fresh isolated subagent with access to the workflow workspace. Launch a fresh Task each time the parent enters a skill or re-enters after a hard stop. Keep execution in the current environment unless the user requests cloud or best-of-N execution. Pass the card snapshot and current task context.
+## Boundary
 
-## Skill map (Expected Next → skill)
+- **Parent:** Step 0, [turn-loop.md](turn-loop.md), `00-run.md`, `gate-b`, `gate-c`, `finalize-lens-plan`, model selection, all parent-only writes, user HITL (Parent-relay). Never runs skill-mapped stages inline unless user explicitly chooses inline recovery via Decision N.
+- **Subagent:** unpaid stages **inside one skill only**, artifact writes, returning `After signals` + `Blocked / questions for user`. Never crosses skills, never asks user directly, never writes parent-only fields.
+
+## Skill map
 
 | Skill | Stage ids |
 |-------|-----------|
-| [`my-dev-flow-v3-design`](../my-dev-flow-v3-design/SKILL.md) | `ideation` / brainstorm, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update` |
+| [`my-dev-flow-v3-design`](../my-dev-flow-v3-design/SKILL.md) | `ideation`, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update` |
 | [`my-dev-flow-v3-design-review`](../my-dev-flow-v3-design-review/SKILL.md) | `api-contract-review`, `db-design-review`, `design-review`, `design-verify-phase` |
 | [`my-dev-flow-v3-code`](../my-dev-flow-v3-code/SKILL.md) | `tdd-review`, `build`, `fix-tests` |
 | [`my-dev-flow-v3-review`](../my-dev-flow-v3-review/SKILL.md) | `adversarial`, `quality`, `code-review-phase`, `lens-*`, `merge-findings`, `fix-review` |
 | [`my-dev-flow-v3-test`](../my-dev-flow-v3-test/SKILL.md) | `smoke`, `test-full`, `test-lite` |
 | [`my-dev-flow-v3-merge`](../my-dev-flow-v3-merge/SKILL.md) | `merge` |
 
-**Parent-inline only (never map to a skill Task):** Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`.
+Parent-inline only: Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`.
+Spawn parallel subagents same turn for `api|db` and 2+ `lens-*`.
 
-For Build, include the owned paths and dependencies from the [scope handoff](step-0.md#build-scope-handoff). The parent reconciles the diff before applying success signals.
+## Pre-launch
 
-`api|db` both unpaid → spawn **two** design-review Tasks **same turn** (parallel Isolated) — same Prefer rule as today.
+1. Resolve model/effort via [models.md](models.md) (check `Author families` for reviewers); enforce `high`/`medium`/`low` (block if unavailable).
+2. Output [startup line](models.md#startup-line) to user; pass it in the prompt.
+3. For `build`, `fix-review`, `fix-tests`: include `Owned files`, prerequisite contracts, and `Pre-dispatch baseline` ([step-0.md](step-0.md#build-and-fix-scope-handoff)).
 
-Before dispatch, apply the [role's required effort](models.md#roles-and-tiers) through the launch tool or a verified fixed preset. Report a blocker if neither is available. Show the user the [model startup line](models.md#startup-line) for each Task, including each parallel reviewer, fresh re-entry, and fallback attempt. Pass the line in the Task prompt and instruct the Task to open its first progress update with the confirmed model ID and effort where available.
+## Prompt contents
 
-Prompt **must** include:
-
-1. Skill name + absolute/repo path to that skill’s `SKILL.md`
-2. Workflow slug path: `.my-docs/workflow/<slug>/`
-3. Card snapshot: Mode, profile, Has flags, settle gen, Status, relevant Notes tokens (not full history)
-4. **Expected Next** (first stage to run) + “continue unpaid stages **in this skill only** until Hard stop”
-5. Ban list pointer: [hitl.md](hitl.md) Parent-only — Tasks never write parent-only fields. Same Ownership rule as [hitl.md](hitl.md) (paste or open).
-6. **HITL ban:** Task must **not** AskQuestion (or otherwise chat the user) for HITL / consent / frontier answers. Put questions in the artifact **and** Return shape `Blocked / questions for user`. Hard-stop; parent presents; parent re-spawns after answers ([hitl.md](hitl.md) Parent-relay)
-7. Open 1–2 paths for Expected Next ([parent-next.md](parent-next.md)) — Task reads those; parent already opened them for compose
-8. **Hard stop list** (paste verbatim — Task must return when **any**):
+Include: (1) skill name + `SKILL.md` path; (2) `.my-docs/workflow/<slug>/`; (3) `00-run.md` snapshot (`Mode`, `Review profile`, `Has`, `Gate B settle gen`, `Status`, `Stale flags`, relevant `Notes`, scope fields); (4) Expected Next + `"continue unpaid stages in this skill only until Hard stop"`; (5) Open 1–2 paths; (6) startup line + [grounding.md](grounding.md); (7) terse output rule (return conclusion, results, signals, and questions only — no fluff or repeated prompt) + [hitl.md](hitl.md) ban + verbatim blocks:
 
 ```text
 Hard stop — return to parent when any of:
-1. Parent-only Next — derive would Prefer gate-b / gate-c / finalize-lens-plan
-2. Skill boundary — next unpaid Prefer maps to a different skill
-3. HITL / consent — need named user yes or parent Notes before Prefer continues
-   (ideation confirm/skip, grill frontier answers or grill-skip, 04a skipped,
+1. Parent-only Next — next stage would be gate-b, gate-c, or finalize-lens-plan
+2. Skill boundary — next unpaid stage belongs to a different skill
+3. HITL / consent — need user answers, confirmation, or waiver before continuing
+   (ideation confirm/skip, grill frontier or grill-skip, 04a skipped,
    Decision N, Gate B/C, escape Notes, Build arm, any candidate waiting — …)
-4. Candidate that parent must apply before continue — proposed Has / Has flip,
-   lifecycle candidate …, candidate Status: done|paused
-5. Verify / failure cap — verify-fail at max, hard-stop, or candidate Status: paused
-6. Skill unpaid empty — no further unpaid stage in this skill
-Do not cross into another skill. Do not write parent-only fields
-(Status / Last stage / Next / lifecycle Notes / card Has / consent / verify stamps).
-Do not AskQuestion for HITL.
+4. Candidate signal — parent must apply proposed Has / Has flip,
+   candidate stale/backloop/clear/waiver, or candidate Status: done|paused
+5. Verify / failure cap — verify-fail at max (3), hard-stop, or candidate Status: paused
+6. Skill idle — no further unpaid stage remains in this skill
+Do not cross into another skill. Do not write parent-only fields on 00-run.md
+(Status / Last stage / Next / Stale flags / Notes / Provenance / card Has / verify stamps).
+Do not ask the user directly for HITL; write questions into the artifact and return them below.
 ```
-
-9. **Grounding:** Follow [source grounding](grounding.md).
-
-10. **Return shape** (required) — `Last stage:` here is a **report** only; parent stamps card Last stage / Next:
 
 ```text
 Last stage: <id>
 Results: <paths + Result tokens>
 After signals: <proposed Has / candidate Status / candidate … / none>
 Stop reason: <parent-only Next | skill-boundary:<next-skill|id> | hitl:<kind> | candidate-apply | verify-cap | skill-idle | …>
-Blocked / questions for user: <if any — full Q text; parent presents>
+Blocked / questions for user: <if any — full question text for parent to present>
 ```
 
-**After apply:** follow [step-0.md](step-0.md) After Task checklist + [preflight.md](preflight.md) Always §8. Open [subagents.md](subagents.md) only if the checklist is missing (optional narrative).
+On return, execute [After-subagent checklist](turn-loop.md#after-subagent-checklist).
 
-## HITL re-entry (parent checklist)
+## HITL re-entry
 
-After Stop reason `hitl:*` or non-empty `Blocked / questions for user`:
-
-1. Apply After signals ([hitl.md](hitl.md)) — do **not** invent consent Notes yet  
-2. Present questions to the user (parent chat / AskQuestion)  
-3. On answers: parent stamps Notes + provenance when required ([hitl.md](hitl.md))  
-4. Re-run routing pack → **re-derive** Expected Next — do **not** force the prior Next:  
-   - answers without pay / frontier still open → often still `ideation` / `grill`  
-   - after paid ideation confirm/skip → Prefer `gate-a` (Mode full) or `design-phase` (Mode simple) — **never** re-force `ideation` ([examples/simple-bugfix.md](examples/simple-bugfix.md))  
-5. Spawn a **fresh** Task for the **mapped** skill with that Expected Next + card snapshot reflecting new Notes  
-
-**Solo:** agent may AskQuestion / settle frontier same turn — labeled solo only ([solo-entry.md](solo-entry.md) · [grill.md](grill.md) · [brainstorm.md](brainstorm.md)).
+On `hitl:*` or non-empty `Blocked / questions for user`:
+1. Apply non-consent `After signals` only (never invent consent).
+2. Present questions to user.
+3. Stamp `Notes` + `Provenance` on answers ([hitl.md](hitl.md)).
+4. Re-derive Expected Next in [turn-loop.md](turn-loop.md) (do not blindly re-force prior stage).
+5. Spawn fresh subagent with updated `00-run.md` snapshot.

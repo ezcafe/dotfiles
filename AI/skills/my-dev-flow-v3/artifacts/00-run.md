@@ -4,19 +4,24 @@
 - **Mode:** simple | full
 - **Review profile:** full | lite | skip-review
 - **Has UI / API / DB / auth/PII/schema:** unknown | unknown | unknown | unknown
-  *(each `yes` \| `no` \| `unknown`; seed defaults `unknown`; `unknown` ≠ `no` — require explicit `yes`\|`no` before Gate B auto / skip-review. Gate B auto: API/DB/auth only ([gate-b.md](../gate-b.md)); skip-review: UI+API+DB+auth ([lenses.md](../lenses.md)))*
+  *(each `yes` | `no` | `unknown`; `unknown` is not `no` — resolve to explicit `yes` or `no` before Gate B auto or skip-review. Gate B auto checks API/DB/auth only ([gate-b.md](../gate-b.md)); skip-review checks all four ([lenses.md](../lenses.md)).)*
 - **Status:** running
 - **Last stage:** 
 - **Next:** 
 - **Gate B settle gen:** 0
 - **Gate B approved:** none
 - **Build armed:** none
+- **Gate B settled after backloop:** N/A
 - **Gate C approved:** none
 - **Last Verify:** pending
 - **Last verify-pass at:** none
 - **Last verify settle-gen:** none
 - **Lens plan:** none
 - **Pending parallel:** none
+- **Stale flags:** none
+- **Author families:** Design: none | Code: none
+- **Pre-dispatch baseline:** none
+- **Owned files:** none
 - **Notes:** none
 - **Provenance:** none
 - **Test path last run:** none

@@ -1,58 +1,56 @@
-# Golden: isolation spawn + hard stop
+# Example: isolated subagent spawn and hard stops
 
-**SoT:** [../spawn-contract.md](../spawn-contract.md) (Skill map + Hard stop) · [../step-0.md](../step-0.md) Load budget §5 + After Task checklist · [../subagents.md](../subagents.md) optional narrative.
+**Source of truth:** [spawn-contract.md](../spawn-contract.md) · [models.md](../models.md) · [turn-loop.md](../turn-loop.md)
 
-## Happy path (orchestrator)
+## Normal flow
 
-1. Derive Expected Next → skill-mapped (e.g. `design`).  
-2. Open [../spawn-contract.md](../spawn-contract.md) only → spawn **fresh** local `Task` for `my-dev-flow-v3-design` (Hard stop list inlined in prompt).  
-3. Task continues unpaid stages **in that skill only** until Hard stop.  
-4. Return shape includes After signals (never Status / Last stage / Next / Notes / card Has / verify-stamp writes; never AskQuestion).  
-5. Parent After Task: follow [../step-0.md](../step-0.md) After Task checklist (+ Always §8) — open [../hitl.md](../hitl.md) as needed → apply signals → stamp Status / Last stage / Next / verify fields → re-derive.
+1. Parent derives **Expected Next** in [turn-loop.md](../turn-loop.md) (for example, `design`).
+2. Parent opens [spawn-contract.md](../spawn-contract.md) and [models.md](../models.md), announces the model startup line, and spawns a **fresh** isolated subagent for `my-dev-flow-v3-design` with the verbatim Hard stop and Return shape blocks.
+3. The subagent executes unpaid stages **inside `my-dev-flow-v3-design` only** until it hits a Hard stop (for example, `skill-boundary:my-dev-flow-v3-design-review` or `hitl:grill-frontier`).
+4. The subagent returns its structured `Return shape` (`Last stage`, `Results`, `After signals`, `Stop reason`, `Blocked / questions for user`) without modifying parent-only fields on `00-run.md`.
+5. Parent executes the [After-subagent checklist](../turn-loop.md#after-subagent-checklist), updates `00-run.md`, and routes the next step.
 
-## Hard stops (Task must return)
+## Hard stop examples
 
-| Stop | Example |
-|------|---------|
-| Parent-only Next | Prefer would be `gate-b` / `gate-c` / `finalize-lens-plan` |
-| Skill boundary | design unpaid empty → next Prefer is design-review skill |
-| HITL / consent | ideation confirm, grill frontier, Gate C named yes |
-| Candidate-apply | `proposed Has`, `candidate design-stale`, `candidate Status: done\|paused` |
-| Verify / failure cap | verify-fail at max → parent Decision N / pause |
+| Stop reason | When it happens |
+|-------------|-----------------|
+| `parent-only Next` | Next step is `gate-b`, `gate-c`, or `finalize-lens-plan`. |
+| `skill-boundary:<skill>` | Current skill is finished and the next stage belongs to another skill (for example `design` → `design-review`). |
+| `hitl:<kind>` | Subagent needs user confirmation, grill frontier answers, or a waiver. |
+| `candidate-apply` | Subagent returned `proposed Has`, `candidate design-stale`, or `candidate Status: done\|paused`. |
+| `verify-cap` | `build` or `fix-*` hit 3 `verify-fail` attempts. |
 
-## HITL re-entry — golden turn transcript
-
-**Ideation (2 relays):**
+## Parent-relay HITL walkthrough
 
 ```text
-Parent: spawn design Task, Expected Next=ideation
-Task: writes Q1 into 01-idea; Return Stop reason=hitl:ideation;
-      Blocked / questions for user: <Q1>
-Parent: presents Q1 → user answers → stamps ideation-confirmed + provenance
-Parent: re-derive → Expected Next=design-phase (simple) or gate-a (full)
-      — never force ideation after paid ([simple-bugfix.md](simple-bugfix.md))
-Parent: re-spawn design Task with that Expected Next
+Ideation example:
+1. Parent spawns my-dev-flow-v3-design (Expected Next: ideation).
+2. Subagent writes Q1 into 01-idea.md and stops with:
+     Stop reason: hitl:ideation
+     Blocked / questions for user: "Should guests be able to checkout without an account?"
+3. Parent asks the user, gets "Yes, guest checkout is required", and stamps:
+     Notes: ideation-confirmed
+     Provenance: ideation-confirmed — user: "Yes, guest checkout is required"
+4. Parent re-runs turn-loop.md → Next is now design-phase (Mode simple) or gate-a (Mode full).
+5. Parent spawns a fresh subagent for that new Expected Next.
 ```
-
-**Grill (one frontier round):**
 
 ```text
-Parent: spawn design Task, Expected Next=grill
-Task: writes frontier Q1–Qn into 02b; Result=needs-round;
-      Return Stop reason=hitl:grill-frontier; Blocked / questions: <frontier>
-Parent: presents frontier → user answers → (optional) Task re-spawn applies answers → frontier-empty
-      or candidate grill-skip → parent Notes grill-skip (labeled solo may stamp after AskQuestion — [../solo-entry.md](../solo-entry.md))
+Grill example:
+1. Parent spawns my-dev-flow-v3-design (Expected Next: grill).
+2. Subagent writes frontier Q1–Q3 into 02b-grill.md (Result: needs-round) and stops with:
+     Stop reason: hitl:grill-frontier
+     Blocked / questions for user: <Q1–Q3 with ➡️ recommendations>
+3. Parent presents Q1–Q3 to the user. On answers, parent spawns a fresh grill subagent
+   to record the decisions and close 02b-grill.md (Result: frontier-empty).
 ```
 
-Checklist: [../spawn-contract.md](../spawn-contract.md) HITL re-entry.
-
-## Anti (Wrong → Right)
+## Common mistakes to avoid
 
 | Wrong | Right |
 |-------|-------|
-| Parent runs `build` inline while orchestrating | Spawn `my-dev-flow-v3-code` Task |
-| One Task continues into design-review after design idle | Hard stop → parent re-derives → new Task |
-| Merge Task writes Status `done` | Return `Result: success` + `candidate Status: done`; parent stamps |
-| Task writes card Last stage / Next | Return shape reports `Last stage:` only; parent stamps card |
-| Task AskQuestion for grill / ideation | Return `Blocked / questions`; parent presents |
-| Load full [../subagents.md](../subagents.md) every turn for spawn | Load budget §5 → [../spawn-contract.md](../spawn-contract.md) only (map inlined); After = step-0 checklist |
+| Parent runs `build` inline while orchestrating | Spawn a fresh `my-dev-flow-v3-code` subagent |
+| One subagent crosses from `design` into `design-review` | Hard-stop at skill boundary and let parent spawn `my-dev-flow-v3-design-review` |
+| `merge` subagent writes `Status: done` on `00-run.md` | Return `candidate Status: done`; parent stamps `Status: done` |
+| Subagent uses `AskQuestion` during ideation/grill | Write question to artifact, return `Blocked / questions for user`, let parent relay |
+| Parent skips [models.md](../models.md) when spawning | Check [spawn-contract.md](../spawn-contract.md) + [models.md](../models.md) and print startup line |

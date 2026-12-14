@@ -1,13 +1,13 @@
 # Golden: Post-Build Prefer order (F3 / F4)
 
-**SoT:** [../derive-next.md](../derive-next.md) + [../derive-next-post.md](../derive-next-post.md) Post-Build first-match.
+**SoT:** [../turn-loop.md](../turn-loop.md) + [../turn-loop.md](../turn-loop.md) Post-Build first-match.
 
 ## F3 — smoke-fail / test-fail → `fix-tests` first
 
 **Setup:** Independent Smoke returned **smoke-fail** (or `06` test **fail**); Last stage ≠ post-`fix-tests` verify-pass.  
 **Prefer:** `fix-tests` — **before** Prefer unpaid `smoke` / unpaid `test-*`.
 
-**After** Last stage `fix-tests` + Last Verify = **verify-pass**: Prefer `smoke` **only when** Smoke unpaid/**fail** (Prefer-re-smoke eligible); Prefer unpaid `test-*` **only when** test-fail unpaid — those rows match only when they emit a concrete id ([../derive-next-post.md](../derive-next-post.md)). Do **not** stay on `fix-tests`; Smoke fail does **not** re-match `fix-tests` on that turn. **Gate:** Prefer-re-smoke / unpaid Smoke only when ¬ **missing required api/db** — else Prefer `finalize-lens-plan` first (before Smoke **and** before Adv — [../verify.md](../verify.md)).
+**After** Last stage `fix-tests` + Last Verify = **verify-pass**: Prefer `smoke` **only when** Smoke unpaid/**fail** (Prefer-re-smoke eligible); Prefer unpaid `test-*` **only when** test-fail unpaid — those rows match only when they emit a concrete id ([../turn-loop.md](../turn-loop.md)). Do **not** stay on `fix-tests`; Smoke fail does **not** re-match `fix-tests` on that turn. **Gate:** Prefer-re-smoke / unpaid Smoke only when ¬ **missing required api/db** — else Prefer `finalize-lens-plan` first (before Smoke **and** before Adv — [../verify.md](../verify.md)).
 
 See also [smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md).
 
@@ -36,4 +36,4 @@ See also [fix-review-relens.md](fix-review-relens.md).
 ## F7 — `review-stale` before Lens plan unpaid
 
 **Setup:** Notes `review-stale` (not skip-review); Adv+Quality still look `clean`; Lens plan unpaid.  
-**Prefer:** unpaid review (clear duty) — **not** Prefer unpaid `lens-*` first ([../derive-next-post.md](../derive-next-post.md)).
+**Prefer:** unpaid review (clear duty) — **not** Prefer unpaid `lens-*` first ([../turn-loop.md](../turn-loop.md)).

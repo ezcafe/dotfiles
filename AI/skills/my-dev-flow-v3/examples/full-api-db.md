@@ -1,14 +1,17 @@
-# Golden: full API+DB
+# Example: full API + DB feature
 
-**Prefer checkpoints:** ideation (`ideation-confirmed`) → Gate A → skim → Analyze → Grill `frontier-empty` → Design → Isolated API∥DB → design-review clean → Prefer `tdd-review` if **04a unpaid / dirty**; else Prefer `gate-b` when **04a ok**; `finalize-lens-plan` if missing required api/db; Smoke-Task before Adv.
+**Scenario:** Adding a new REST endpoint and database table (`Mode: full`, `Review profile: full`, `Has API: yes`, `Has DB: yes`).
 
-**Isolation (Option B):**
-
-- Spawn `my-dev-flow-v3-design` Task for unpaid design stages; HITL → hard-stop → Parent-relay → After Task → re-derive → re-spawn (same pattern as [simple-bugfix.md](simple-bugfix.md) · [isolation-spawn-hardstop.md](isolation-spawn-hardstop.md)).
-- Isolated API∥DB = **two** design-review Tasks **same turn**; then spawn design-review for general `design-review` after Isolated paid.
-
-1. Step 0 → Mode full, profile full  
-2. Spawn design Task → Brainstorm hard-gate → Parent-relay → Notes `ideation-confirmed` + provenance → re-derive → Gate A → skim → Analyze → Grill frontier-empty → Design (re-spawn across hard stops)  
-3. Both Isolated unpaid → same-turn two Tasks API∥DB → design-review clean  
-4. Prefer `tdd-review` if **04a unpaid / dirty**; else Prefer `gate-b` when **04a ok** → Gate B blocking → settle gen token → spawn code Task → Build (TDD)  
-5. `finalize-lens-plan` if needed (**before Smoke and before Adv**) → Independent Smoke (`Smoke-Task`) **before** Adv → Quality → lenses (clean before test-*) → test-full → Gate C → merge
+1. **Step 0:** Seed `00-run.md` with `Mode: full`, `Review profile: full`, `Has UI/API/DB/auth: no | yes | yes | no`, `Gate B settle gen: 0`.
+2. **Pre-design & Design:**
+   - Spawn `my-dev-flow-v3-design` across hard stops: `ideation` (Parent-relay → `ideation-confirmed`) → `gate-a` (`ok`) → `skim` (`done`) → `analyze` (`done`) → `grill` (Parent-relay frontier rounds → `frontier-empty`) → `design` (`03-design.md` `Result: done` + `04-tasks.md`).
+3. **Parallel Design Review:**
+   - Both `api-contract-review` and `db-design-review` are unpaid, so the parent spawns **two** `my-dev-flow-v3-design-review` subagents in parallel in the same turn (`Next: api|db`).
+   - Once both return `clean`, parent spawns `my-dev-flow-v3-design-review` for general `design-review` → `clean`.
+4. **TDD review & Blocking Gate B:**
+   - `04-tasks.md` has Planned tests, so parent runs `tdd-review` → `04a-tdd-test-review.md` `clean`.
+   - Parent runs `gate-b` inline (always blocking in Mode `full`), records `Gate B approved: yes — gen:0` + user quote provenance, records `Owned files` + `Pre-dispatch baseline`, and spawns `build` → `verify-pass`.
+5. **Post-Build (E1 order):**
+   - `Lens plan` is still `none` while `Has API/DB` are `yes`, so parent runs `finalize-lens-plan` inline **first** (setting `Lens plan: api, db`).
+   - Next, parent runs independent `smoke` (`Smoke source: Smoke-Task`) **before** `adversarial` (E1 rule).
+   - Then `adversarial` (`clean`) → `quality` (`clean`) → parallel `lens-api` and `lens-db` (`clean`) → `merge-findings` (`## Merged: clean`) → `test-full` (`success`) → `gate-c` → `merge` → `done`.

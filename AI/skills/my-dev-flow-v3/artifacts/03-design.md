@@ -2,18 +2,35 @@
 
 **Result:** pending | done
 
-**Design present** only when Result **`done`** (file alone / `pending` never pays) — [../derive-next.md](../derive-next.md).
+Design counts as present only when this file exists and **Result** is `done` ([turn-loop.md](../turn-loop.md)).
+
+*(This document is read by the user during Design review and Gate B. Explain each option, trade-off, and architectural choice in plain, thorough detail with concrete examples such as real file paths, API/schema definitions, or request/data-flow snippets.)*
 
 ## Option A
 
+- **How it works:** Describe the approach, affected modules, and data flow clearly.
+- **Concrete example:** Show a realistic snippet (for example, function signature, endpoint contract, schema change, or component tree).
+- **Pros / Cons:** Trade-offs, complexity, and risks.
+
 ## Option B
+
+- **How it works:** Describe the alternative approach, affected modules, and data flow clearly.
+- **Concrete example:** Show a realistic snippet illustrating how this option differs in practice.
+- **Pros / Cons:** Trade-offs, complexity, and risks.
 
 ## Recommendation
 
-Use an established design pattern when it solves a concrete problem in this change. For example, Strategy fits interchangeable algorithms and Adapter fits an existing interface that a caller needs to use through a different contract. Name the chosen pattern, identify the components that play its roles, and explain the benefit and cost compared with a direct implementation. Choose the direct implementation when it meets the requirements with less complexity.
+State the chosen option and explain why it fits best.
 
-## Proposed Has (parent **or** labeled solo applies to card)
+Use an established design pattern when it solves a concrete problem in this change—for example:
+- **Strategy** when callers swap between interchangeable algorithms (show the interface and two concrete implementations).
+- **Adapter** when an existing module needs to be exposed through a different contract (show the wrapper boundary).
+- Choose a **direct implementation** when it meets requirements with less complexity.
 
-Stage records proposed values only — parent after Parent-relay **or** labeled solo (acting as orchestrator) writes card Has via Always §4 ([../lenses.md](../lenses.md) · [../solo-entry.md](../solo-entry.md) · [../hitl.md](../hitl.md)).
+Name the chosen pattern (or direct approach), map the exact files/components to their roles, and explain its benefits and costs compared with the alternative using a concrete walkthrough.
+
+## Proposed Has (orchestrator applies to card)
+
+Record proposed values below; the parent (or solo runner) updates `00-run.md` per [lenses.md](../lenses.md) and [hitl.md](../hitl.md).
 
 ## Has API / DB (proposed)

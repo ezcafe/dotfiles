@@ -1,17 +1,19 @@
-# Golden paths
+# Golden paths and examples
 
-| Example | Covers |
-|---------|--------|
-| [simple-bugfix.md](simple-bugfix.md) | Mode simple + lite; spawn→HITL hard-stop→After→re-spawn design-phase |
-| [simple-skip-review.md](simple-skip-review.md) | Spawn→HITL→re-spawn; Design clean → Prefer `tdd-review` if unpaid/dirty else `gate-b` when **04a ok**; Prefer unpaid → Prefer paid → merge\|gate-c |
-| [full-api-db.md](full-api-db.md) | Mode full + API∥DB; Prefer checkpoints incl. 04a/`tdd-review`; finalize-lens-plan if needed; E1 Smoke before Adv |
-| [prefer-order-pre-build.md](prefer-order-pre-build.md) | F1 Grill open (unpaid/`pending` ∧ ¬Notes grill-skip) before ¬Design present→design; Notes grill-skip closes even if `02b` pending; Result `skipped` does not close; F1b Design present=`03`+`done`; Mode simple ¬Design present → `design-phase` (cold start Grill unpaid **or** Grill closed / grill-skip; not design-verify); mid-open ≡ Grill open ∧ ¬carve (incl. `skipped`); F2 design-update only when Grill closed (else Prefer `grill`); F5 ideation unpaid / Notes `ideation-confirmed`\|`ideation-skip`; F6 Prefer `tdd-review` only unpaid/dirty; Prefer `gate-b` when **04a ok** (incl. ¬ planned tests); F10 Gate A/skim/Analyze unpaid (`done`); F11 happy Upgrade writes Mode=full + design-stale (Grill closed → Analyze unpaid → design unpaid under design-stale); F12 design-stale+Grill open → `grill` first (then Analyze→design) |
-| [prefer-order-post-build.md](prefer-order-post-build.md) | F3 fix-tests before re-smoke; F4 lens needs-fix → fix-review; F7 review-stale before Lens plan unpaid; F8 fix-tests verify-pass + Smoke paid → next unpaid Post (not continue) |
-| [smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md) | smoke-fail → fix-tests verify-pass → re-smoke |
-| [design-backloop-after-build.md](design-backloop-after-build.md) | Amend → Prefer Grill open→`grill` first → design-update (Grill closed) → re-review → Gate B settled post-Notes (Run-log after Notes) |
-| [drop-skip-review-api-flip.md](drop-skip-review-api-flip.md) | Has flip §1–5 (Always §4 full apply): drop skip-review; Gate B blocking when API/DB/auth→yes (UI alone ≠ deny auto); settle bump any flip; overall `03a`→`pending`; Mode simple Prefer design-verify; Mode full Prefer Isolated when required → design-review |
-| [fix-review-relens.md](fix-review-relens.md) | Fix Mode merged-lenses → re-unpay → re-lens |
-| [isolation-spawn-hardstop.md](isolation-spawn-hardstop.md) | Spawn contract Load budget §5 (map inlined); Hard stop; After = step-0 checklist; Parent-relay HITL re-entry; candidate Status; no AskQuestion / no cross-skill Task — [../spawn-contract.md](../spawn-contract.md) · [../step-0.md](../step-0.md) |
-| [anti-patterns.md](anti-patterns.md) | Fail-closed Wrong→Right; Parent-relay (no Task AskQuestion) vs labeled solo may stamp after AskQuestion; grill invent-waive; mid-open; bare ideation ≠ Done; lifecycle Notes parent-only (orchestrated); Gate B settled post-Notes; finalize before Smoke **and** Adv; Task Status; Prefer invent Next; inline/cross-skill Task — [../lenses.md](../lenses.md) · [../subagents.md](../subagents.md) · [../solo-entry.md](../solo-entry.md) · [../hitl.md](../hitl.md) |
+These human-readable walkthroughs show how `my-dev-flow-v3` routes real scenarios end to end.
 
-Do **not** use v2 `derive-next` / `gate-b` / settle-clock examples as runtime SoT — v3 settle gen + Prefer order above win.
+| Example | What it illustrates |
+|---------|---------------------|
+| [simple-bugfix.md](simple-bugfix.md) | Mode `simple` + `lite`: seeding `00-run.md`, Parent-relay ideation, `design-phase`, Gate B `auto`, Build, review, tests, and Gate C. |
+| [simple-skip-review.md](simple-skip-review.md) | Legal `skip-review` path (`Has` all `no`), independent `Smoke-Task`, `smoke-pass` ↔ `smoke-pass-rerun` escape pair, and Decision N splits. |
+| [full-api-db.md](full-api-db.md) | Mode `full` + `full` with parallel `api\|db` design reviews, `tdd-review`, blocking Gate B, `finalize-lens-plan`, and E1 Smoke before Adversarial. |
+| [prefer-order-pre-build.md](prefer-order-pre-build.md) | Concrete Pre-Build routing cases: Grill before Design, cold-start carve vs mid-open, `tdd-review` checks, and `design-stale` upgrade chains. |
+| [prefer-order-post-build.md](prefer-order-post-build.md) | Concrete Post-Build routing cases: `fix-tests` before re-smoke, lens `needs fix` → `fix-review`, `merge-findings`, and `review-stale` priority. |
+| [smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md) | Handling a failed Smoke check: `smoke-fail` → `fix-tests` (`verify-pass`) → re-running `smoke` cleanly. |
+| [design-backloop-after-build.md](design-backloop-after-build.md) | Recovering when Build exposes a bad design: `design-backloop`, `design-update`, re-review, and post-backloop Gate B re-settle. |
+| [drop-skip-review-api-flip.md](drop-skip-review-api-flip.md) | What happens when a simple task discovers a new API/DB/UI/auth requirement mid-run (5-step Has flip). |
+| [fix-review-relens.md](fix-review-relens.md) | Re-running conditional lenses and `merge-findings` after `fix-review` fixes lens issues. |
+| [isolation-spawn-hardstop.md](isolation-spawn-hardstop.md) | How the parent spawns isolated subagents, handles `Blocked / questions for user`, and applies `After signals`. |
+| [anti-patterns.md](anti-patterns.md) | Common mistakes and the exact safe alternative for each. |
+
+Do **not** use legacy v2 timestamp/clock examples as runtime rules—v3 settle generations and [turn-loop.md](../turn-loop.md) govern.

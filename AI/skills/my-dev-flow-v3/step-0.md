@@ -1,81 +1,58 @@
-# Step 0 — classify and seed
+# Step 0 — classify, seed, upgrade, scope, resume
 
-## Load budget (every later turn) — SoT
+## Skills path check
 
-Open **only**:
+1. Resolve `{skill}` to `AI/skills/<name>` (source tree) or active runtime installed path; resolve siblings from the same root.
+2. On Cursor, if `AI/skills/my-dev-flow-v3` exists and sync helper is used, run `./AI/skills/sync-to-cursor.sh --check` (or sync) before classifying; stop on drift.
 
-1. **Routing pack:** [preflight.md](preflight.md) + [derive-next.md](derive-next.md) (selector + Unsafe jumps) **+** matching defs: [derive-next-defs-pre.md](derive-next-defs-pre.md) **or** [derive-next-defs-post.md](derive-next-defs-post.md) **+** matching Prefer half: [derive-next-pre.md](derive-next-pre.md) **or** [derive-next-post.md](derive-next-post.md) per selector  
-2. The handoff **row** for Expected Next only (not full [handoffs.md](handoffs.md) unless first compose) — [row-only](#row-only)  
-3. [parent-next.md](parent-next.md) — **read only the row** for Expected Next → open its **Open 1–2** files (stage/gate paths in that row; not a separate “one stage file” rule)  
-4. When Next ∈ clarity-check set ([clarity-check.md](clarity-check.md)) — open [clarity-check.md](clarity-check.md) (or inline checklist) **before** the stage; log `clarity-check ok — <Next>` ([preflight.md](preflight.md) Always §6 · [parent-next.md](parent-next.md)). **In addition to** Open 1–2 — does **not** compete for the two-file slot.  
-5. When Next maps to a subflow skill, open [spawn-contract.md](spawn-contract.md) for the skill map and [models.md](models.md) for model selection, then launch a fresh isolated Task. Open [subagents.md](subagents.md) only for optional After narrative if the checklist below is missing.
+## Classify and seed
 
-### After Task
-
-**Checklist SoT (self-contained)** — same turn as [preflight.md](preflight.md) Always §8. Do **not** require opening [subagents.md](subagents.md) for After:
-
-Before applying Build success signals, reconcile the diff per [Build scope handoff](#build-scope-handoff).
-
-1. Apply After signals ([preflight.md](preflight.md) Always §4; [hitl.md](hitl.md)) — incl. stamp **Status** from `candidate Status: done|paused` (Tasks never write Status). Open files below as needed.  
-2. Stamp verify fields when Result `verify-pass` (Always §8 · [verify.md](verify.md))  
-3. Update Last stage, Run-log ≤5 lines, card Next  
-4. Present HITL questions / ask named yes when Stop reason needs it — **pause** Prefer until resolved (Parent-relay)  
-5. Re-run routing pack → derive Next  
-6. Parent-inline if Next ∈ {`gate-b`,`gate-c`,`finalize-lens-plan`}; else spawn the mapped skill Task again ([spawn-contract.md](spawn-contract.md))
-
-**Open when needed** (does not replace the checklist):
-
-- **[hitl.md](hitl.md)** — when any `candidate …` / `proposed Has` / `candidate Status` / HITL Stop reason / named-yes needed (Parent-relay questions, Notes↔provenance, lifecycle clear)  
-- **[verify.md](verify.md)** — on Result `verify-pass` (stamp fields) **or** Smoke / Prefer-re-smoke / skip-review escape apply  
-- **[design-backloop.md](design-backloop.md)** — when Notes `design-backloop` **or** paying `design-update` (Run-log + all `03a*` → `pending`)  
-- **[failure.md](failure.md)** + **[decisions.md](decisions.md)** — on Stop `verify-cap` / `candidate Status: paused` from verify-fail max / Prefer Decision N / unmatched Prefer — before inventing Next or silent pause
-
-**Never** re-read orchestrator [SKILL.md](SKILL.md) every step.  
-**Parent-only Next** (`gate-b`, `gate-c`, `finalize-lens-plan`): skip handoff compose — Open 1–2 from [parent-next.md](parent-next.md) table (`gate-b`/`gate-c` → gate + [hitl.md](hitl.md); `finalize-lens-plan` → [lenses.md](lenses.md)) (parent-inline; no skill Task).
-
-### Row-only
-
-Progressive disclosure: when opening [handoffs.md](handoffs.md) or [parent-next.md](parent-next.md), read **only** the matching Expected Next row — not the whole table.
-
-### Build scope handoff
-
-Before dispatching a Build Task, use `04-tasks.md` to name owned files and the prerequisite contracts or dependencies. Record a reference to the pre-dispatch baseline with the handoff so it is available on resume. Include existing staged, unstaged, and untracked changes. If there are multiple authorized writers, assign each file to one writer per batch and wait for prerequisite work before dispatching dependents.
-
-Before applying the Task's success signals, compare the actual diff against the owned paths and baseline. Compare content for already-dirty and untracked files where relevant. Git status letters alone do not distinguish a pre-existing change from a subsequent edit. Preserve existing work and report out-of-scope edits through the existing decision path. When a change is authorized, update the task scope and recheck the affected work before advancing.
-
-## Classify
-
-1. Infer Mode + Review profile from ask ([stages.md](stages.md) Cheap path).  
-2. Set **Has UI / API / DB / auth/PII/schema** (`yes`/`no`/`unknown`). Template defaults are all **`unknown`** ([artifacts/00-run.md](artifacts/00-run.md)) — do **not** seed all-`no` to unlock auto paths. Prefer resolve to explicit `yes`\|`no` before seed when evidence is clear; **require** explicit `yes`\|`no` before Gate B auto / skip-review.  
-3. Create `.my-docs/workflow/<slug>/`.  
-4. Seed **only** `00-run.md` from [artifacts/00-run.md](artifacts/00-run.md): Mode, profile, Has flags, **Gate B settle gen: 0**, Status `running`.  
-   **`unknown` on the card:** allowed when still unresolved; **`unknown` ≠ `no`** — Gate B auto fail-closes on API/DB/auth `unknown` only ([gate-b.md](gate-b.md)); skip-review fail-closes on UI/API/DB/auth `unknown` ([lenses.md](lenses.md)). Later `unknown`→`yes` runs full Has flip.  
-   **Do not** copy other artifact templates at Step 0 — stages create them when they write ([artifacts/INDEX.md](artifacts/INDEX.md)). Seeded `pending` stubs must never count as Design present (`03`+`done`) / Grill closed (`frontier-empty` only; Notes `grill-skip` still closes).
+1. Infer `Mode` and `Review profile` from [stages.md](stages.md) Cheap path.
+2. Set `Has UI / API / DB / auth/PII/schema` (`yes` | `no` | `unknown`). Keep `unknown` when unclear — never seed all-`no` to force auto paths (`unknown` ≠ `no`).
+3. Create `.my-docs/workflow/<slug>/`.
+4. Seed **only** `00-run.md` from [artifacts/00-run.md](artifacts/00-run.md): `Slug`, `Mode`, `Review profile`, `Has` flags, `Gate B settle gen: 0`, `Status: running`. Never pre-seed `01`–`06` or `03a*` stubs ([artifacts/INDEX.md](artifacts/INDEX.md)).
 
 ### Overrides
 
-| User says | Rule |
-|-----------|------|
-| `simple` / `full` | Force Mode |
-| `skip-review` while Mode **full** or profile **lite**/**full** | **Always** Decision N (Prefer Ask). Never auto-downgrade. Decision N **cannot** legalize Mode full + skip-review |
-| `skip-review` on fresh seed (no Mode yet) | Mode **simple** + skip-review **only if** legality holds ([lenses.md](lenses.md)) |
-| Already Mode **simple** + legal | May set profile skip-review |
+| Input | Action |
+|-------|--------|
+| `simple` / `full` | Force Mode. |
+| `skip-review` when Mode `full` or profile `lite`/`full` | Ask Decision N ([hitl.md](hitl.md#decisions-and-max-rounds)); never auto-downgrade; never legalize `full` + `skip-review`. |
+| `skip-review` on fresh seed (no Mode) | Set Mode `simple` + `skip-review` only if all four `Has` flags = `no` ([lenses.md](lenses.md)). |
+| Mode `simple` + all 4 `Has` = `no` | Set profile `skip-review`. |
 
-## Mid-run Upgrade (simple → full)
+## Mid-run Upgrade
 
-Same turn (**parent-only** lifecycle Notes — Stages return `candidate design-stale` / stale signals only; [hitl.md](hitl.md)). **Fail-closed:** never set Notes `design-stale` without step 1 Mode=full first; Mode simple ∧ Notes `design-stale` → Decision N ([derive-next-pre.md](derive-next-pre.md)).
+Apply all steps in one turn (never set `design-stale` on Mode `simple` — upgrade first or ask Decision N):
 
-1. Write card **Mode = full** (required — Prefer / F11 assume Mode full after Upgrade; Mode simple Prefer rows no longer apply)  
-2. **Mode×profile:** drop skip-review if set → profile **lite** or **full** only; clear `review-stale` as N/A when dropping skip-review (Decision N **cannot** keep Mode full + skip-review — [lenses.md](lenses.md) · Overrides above)  
-3. Notes `design-stale` (parent set — only after Mode=full)  
-4. Invalidate `03` Result → `pending` (breaks Design present); invalidate overall + isolated `03a*` **clean** → `pending`; optionally invalidate `02-analysis` → `pending` (force re-analyze); optionally invalidate / re-open `02b` (Result → `pending` or delete) so **Grill open** Prefer `grill` under design-stale  
-5. Bump **Gate B settle gen** (+1); clear approved / Build armed / auto token  
-6. **Last Verify: pending**; clear verify-pass stamp  
-7. Keep `review-stale` / `test-stale` (except N/A clear in step 2) — parent set/clear only  
-8. Derive Pre-Build per [derive-next-pre.md](derive-next-pre.md) / [derive-next-defs-pre.md](derive-next-defs-pre.md) (**design-stale unpaid** / **Grill open** → `grill` first, then Analyze → Grill unpaid → **design unpaid under design-stale**)  
-9. Do **not** Build / Post-Build / Isolated / design-review / design-verify / design-update while `design-stale`  
-10. Clear `design-stale` only after Mode-full `design` + `03` rewrite (Result `done`) — parent clear when stage returns `candidate clear design-stale`; Design clean only after Mode-full design-review (or API∥DB → design-review)
+1. Set `Mode: full`.
+2. If profile = `skip-review`: drop to `lite` or `full`; remove `review-stale` if set.
+3. Add `design-stale` to `Stale flags`.
+4. Set `03-design.md` Result → `pending`; set `clean` `03a*` → `pending`; optionally set `02-analysis.md` / `02b-grill.md` → `pending`.
+5. Increment `Gate B settle gen` (+1); clear `Gate B approved`, `Build armed`, `gate-b auto`; set `Gate B settled after backloop: N/A`.
+6. Reset `Last Verify: pending`, `Last verify-pass at: none`, `Last verify settle-gen: none`.
+7. Keep `review-stale` / `test-stale` (except step 2 drop).
+8. Route via [turn-loop.md](turn-loop.md) Pre-Build (`grill` if open → `analyze` → `design` rewrite). Block `build`, `design-review`, `design-verify-phase`, Isolated reviews, and `design-update` while `design-stale` is set.
+9. Clear `design-stale` only after Mode-full `design` writes `03-design.md` with Result `done`.
 
-## Skills path
+## Build and Fix scope handoff
 
-Resolve the skill paths for the active runtime using [skills-path.md](skills-path.md). On Cursor, when `AI/skills/my-dev-flow-v3` exists and the project uses the sync helper, check or sync the mirror before classification.
+Before dispatching `build`, `fix-review`, or `fix-tests`:
+
+1. Read `04-tasks.md` (and findings for fixes) to list `Owned files` and prerequisite contracts.
+2. Record `Pre-dispatch baseline` (`HEAD` SHA + dirty/untracked fingerprint) and `Owned files` on `00-run.md`.
+3. Assign each file to at most one writer per batch; wait for prerequisites before dispatching dependents.
+
+Before applying success signals from `build`, `fix-review`, or `fix-tests`:
+
+1. Diff actual changes against `Owned files` and `Pre-dispatch baseline` (compare contents for pre-existing dirty/untracked files).
+2. Preserve pre-existing work; route unauthorized out-of-scope edits to Decision N ([hitl.md](hitl.md#decisions-and-max-rounds)); if authorized, update `Owned files` and recheck before advancing.
+
+## Resume and abort
+
+1. Read `00-run.md` (`Status`, `Mode`, `Review profile`, `Gate B settle gen`, `Last stage`, `Stale flags`, `Notes`).
+2. `Status` = `done` | `stopped`: stop unless user explicitly reopens/aborts.
+3. **Paused-wait** (`Status: paused` + unpaid async `Build armed`, or non-empty `Gate C approved` without `merge`, or `waiting — <reason>`): stay paused until user unblocks; never invent `waiting — <reason>`. If `paused` without paused-wait: route via [turn-loop.md](turn-loop.md).
+4. Crash / partial artifacts (`03` `pending`, `02b` `needs-round`): keep files, never invent tokens/consent, present pending questions via Parent-relay, re-derive owning unpaid stage.
+5. Blocked run: state first unmet prerequisite, artifact + missing/stale evidence, and next legal action (or Decision N / waiting prompt).
+6. Scope growth mid-run: apply Has flip ([lenses.md](lenses.md)) or Mid-run Upgrade.

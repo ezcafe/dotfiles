@@ -1,17 +1,15 @@
-# Golden: Has flip drop skip-review
+# Example: Has flip drops `skip-review`
 
-**Start:** Mode simple, profile skip-review, Has UI=no ∧ Has API=no ∧ Has DB=no ∧ Has auth/PII/schema=no (all explicit `no`).  
-**Flip:** Design After returns `proposed Has: …` with API and/or DB = yes (not tiny), UI = yes, and/or auth/PII/schema = yes — parent **or** labeled solo (acting as orchestrator) applies card Has via Always §4 ([../lenses.md](../lenses.md) · [../preflight.md](../preflight.md) · [../solo-entry.md](../solo-entry.md) · [../hitl.md](../hitl.md)).
+**Scenario:** A task starts as `Mode: simple`, `Review profile: skip-review`, and all four `Has` flags `no`. During `design-phase`, the subagent discovers a new API endpoint (`proposed Has: UI=no API=yes DB=no auth/PII/schema=no`, not tiny).
 
-**Parent** ([../lenses.md](../lenses.md)):
+The parent applies **all 5 steps** of the Has flip in [lenses.md](../lenses.md) in the same turn:
 
-1. Drop skip-review → lite (mandatory — [../lenses.md](../lenses.md) Has flip §1; Always §4 applies full §1–5).  
-2. Gate B → **blocking** when API/DB/auth flips to yes (or auto predicate fails); UI flip alone fail-closes skip-review but does **not** deny Gate B auto — [../lenses.md](../lenses.md) Has flip §2 · [../gate-b.md](../gate-b.md).  
-3. Bump settle gen; clear prior settle — for **any** flip (incl. UI-only) — §3.  
-4. Notes `has-flip — <flags> — gen:<N>`.  
-5. When API/DB newly yes (not tiny) **or** UI newly yes **or** auth/PII/schema newly yes: parent **must** set overall `03a` → `pending` **same turn** as Always §4 (prior overall `clean` does **not** pay Design clean / Verify clean). Then Prefer re-verify until Design clean / Verify clean:  
-   - Mode **simple:** Prefer unpaid **`design-verify-phase` only** — that stage **writes** matching Isolated `03a-api` / `03a-db` + Results when API/DB required (Has ∈ {yes, unknown} not tiny). Do **not** Prefer Isolated Prefer stages.  
-   - Mode **full:** Prefer unpaid Isolated when required (API/DB newly yes ¬tiny or Isolated still unpaid) → then `design-review`.  
-   UI/auth flips force overall invalidate + Prefer re-verify; they do **not** invent Isolated files alone. Same Isolated duty when Has API/DB stays `unknown` (not a flip) — [../lenses.md](../lenses.md).
+1. **Drop `skip-review` → `lite`:** Mandatory (do not ask Decision N).
+2. **Switch Gate B → `blocking`:** Because `Has API` flipped to `yes`, Gate B can no longer auto-approve. *(Note: if only `Has UI` had flipped to `yes`, `skip-review` would still drop to `lite`, settle gen would still bump, and `03a` would still reset—but Gate B would remain `auto` because `API=DB=auth=no`.)*
+3. **Bump `Gate B settle gen` (+1):** Increment from `0` to `1` and clear any old `Gate B approved`, `Build armed`, or `gate-b auto` tokens.
+4. **Record Note:** Add `has-flip — API=yes — gen:1` to `Notes`.
+5. **Reset `03a` and re-verify:** Set `03a-design-review-log.md` to `pending` so prior `clean` does not count:
+   - In **Mode `simple`:** route to `design-verify-phase`, which writes `03a-api-contract-review.md` and `03a-design-review-log.md` (never launch standalone `api-contract-review` under Mode `simple`).
+   - In **Mode `full`:** route to `api-contract-review` first, then `design-review`.
 
-**Do not:** Keep skip-review; Build on pre-flip settle; treat overall `03a` soft-re-run without invalidate (incl. UI/auth flip); treat overall `03a` clean alone as Design clean while Isolated unpaid; Prefer Isolated stages under Mode simple.
+**Never:** keep `skip-review`, build on a pre-flip Gate B settle, or treat overall `03a-design-review-log.md` `clean` as enough when a required Isolated `03a-api` / `03a-db` file is still unpaid.

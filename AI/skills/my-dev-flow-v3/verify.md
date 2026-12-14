@@ -1,90 +1,52 @@
-# Verify / Smoke / Fix / Stale
-
-**SoT for:** Verify gate, Independent Smoke, skip-review ordered recovery, stale clear.
+# Verify, acceptance evidence, Smoke, Stale
 
 ## Verify gate
 
-Build / Fix must end with `Result: verify-pass` (max 3 attempts). On verify-pass, same turn stamp:
+`build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts; Decision N on 3rd `verify-fail`).
 
-- `Last Verify: verify-pass`  
-- `Last verify-pass at: <ISO-8601 Run-log local wall time>`  
-- `Last verify settle-gen: <current Gate B settle gen>`  
-- Build may set `Smoke source: Build-verify` on `06`
+On `verify-pass`, parent stamps `00-run.md` same turn:
+- `Last Verify: verify-pass`
+- `Last verify-pass at: <ISO-8601 local timestamp>`
+- `Last verify settle-gen: <current Gate B settle gen>`
+- `build` may set `Smoke source: Build-verify` on `06` (does not pay independent Smoke).
 
-**Orchestrated:** parent stamps from Result. **Labeled solo:** stamps when acting as orchestrator ([solo-entry.md](solo-entry.md) §9 · [hitl.md](hitl.md) · match [../my-dev-flow-v3-code/stages/build.md](../my-dev-flow-v3-code/stages/build.md) / [../my-dev-flow-v3-code/stages/fix-tests.md](../my-dev-flow-v3-code/stages/fix-tests.md) After).
-
-Do not advance while `Last Verify=verify-pass` and `Last verify-pass at=none`.
+Never advance if `Last Verify: verify-pass` and `Last verify-pass at: none`.
 
 ## Acceptance evidence
 
-- Follow the planned cases in `04-tasks.md` for the active verification path. Record the command or manual procedure, outcome, evidence reference, and tested revision or diff in `06-test-log.md`. A worker's summary alone cannot establish a pass. When a check fails, preserve its failure criteria. Correct the check only with independent evidence of a defect in the check, record the reason, and rerun it.
-- Before claiming success or acting on Gate C, compare the candidate with the recorded evidence. A change to an exercised path, shared contract, or fixture invalidates affected results. Rerun those checks and preserve prior outcomes. Use the existing `test-stale`, review, and design backloop rules as applicable. If the effect is unclear, rerun the relevant suite.
-- Required cases with `FAIL`, `BLOCKED`, `NOT RUN`, or stale evidence prevent a success claim. Surface them in the test handoff and use the existing named waiver and provenance rules where applicable. For in-flight plans with the old template, recover applicable checks from the existing task plan and logs. Record missing evidence when a required check cannot be substantiated.
+- Run planned cases in `04-tasks.md`; record command/procedure, outcome, evidence ref, and tested Git revision (or diff fingerprint) in `06-test-log.md`. Worker summary alone ≠ pass.
+- Preserve failure criteria on failed checks; fix a check only with independent evidence of a check defect, log why, and rerun.
+- Before claiming success or Gate C: compare candidate against recorded evidence; changes to exercised paths, contracts, or fixtures invalidate affected checks → rerun and preserve prior outcomes.
+- `FAIL`, `BLOCKED`, `NOT RUN`, or stale required checks block success unless covered by user waiver + provenance ([hitl.md](hitl.md)).
 
-## Independent Smoke (SoT)
+## Independent Smoke
 
-**Unlock = `Smoke source: Smoke-Task` only.** Notes `smoke-pass` and Run-log are **companions**, not substitutes.
+Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` never substitutes).
+- **E1 (`full`+`full`):** `Smoke-Task` required after rebuild `Last verify-pass at` before `adversarial`.
+- **`skip-review`:** `Smoke-Task` + escape `Notes` ↔ `Provenance` (`smoke-pass` ↔ `smoke-pass-rerun` evidence) required; clear `smoke re-run` Note when stamping `smoke-pass` ([gate-c.md](gate-c.md)).
 
-| Who writes | Field |
-|------------|-------|
-| Smoke Task | `Smoke source: Smoke-Task` on `06` |
-| Parent **or** labeled solo (acting as orchestrator) | Notes `smoke-pass` + provenance `smoke-pass-rerun` (evidence form); clear Notes `smoke re-run` ([solo-entry.md](solo-entry.md) · [hitl.md](hitl.md)) |
-| Build | `Smoke source: Build-verify` only |
+## `skip-review` ordered recovery
 
-Applies to: Mode full + profile full (**E1**) and legal **skip-review**. Build-writes-Smoke does **not** waive Prefer unpaid for those paths.
+1. Missing required `api`/`db` → `finalize-lens-plan` first.
+2. Smoke failed → `fix-tests` first (re-smoke only after `fix-tests` `verify-pass`).
+3. Smoke unpaid → `smoke` (`Smoke-Task`).
+4. Tests success + Lenses clean → `merge` (if `merge` ∈ `Gate C approved`) or `gate-c`.
+5. Else Decision N: Smoke unpaid → ask escape vs run Smoke; `Smoke-Task` set + escape missing → ask escape vs drop to `lite` (never drop/waive without consent).
 
-### Escape Notes name (first-pass vs re-run)
+## Stale after rebuild or Amend
 
-Literal Notes token is **`smoke-pass`** ↔ provenance **`smoke-pass-rerun`**.
+### Apply stale flags (same turn)
 
-**Alias:** Notes `smoke-pass (re-run)` ≡ `smoke-pass` (historical name). Prose / `06` Result `smoke-pass` may **label** the same event only when parent **or** labeled solo (acting as orchestrator) also writes the escape Notes↔provenance pair after Smoke-Task success (first-pass or Prefer-re-smoke) — Result alone never pays ([solo-entry.md](solo-entry.md) · [hitl.md](hitl.md)).
+- **`review-stale` (not `skip-review`):** add `review-stale` to `Stale flags`, reset `05-review-log.md` (`Overall Result`, `## Adversarial`, `## Quality`, `## Merged`) → `pending`, reset existing `05-lens-*.md` → `pending`.
+- **`test-stale`:** add `test-stale` to `Stale flags`, reset `06-test-log.md` `Result` → `pending` and `Smoke source` → `pending`.
 
-**Unlock vs escape (do not conflate):**
-- **E1 Adv unlock** = `Smoke source: Smoke-Task` **only** (Notes/Run-log are companions — never substitutes).
-- **skip-review Prefer paid / Gate C escape** = `Smoke source: Smoke-Task` **and** one escape Notes↔provenance (typically `smoke-pass` ↔ `smoke-pass-rerun`).
+### Clear stale flags
 
-**`06` Result alone does not pay escape:** a Smoke / `06` Result of `smoke-pass` / **success** (or prose “smoke-pass”) is **not** Prefer paid and **not** Gate C escape by itself. Parent **or** labeled solo (acting as orchestrator) must still write the Notes↔provenance escape pair. Accept Result/prose `smoke-pass` only as a **label** when that pair is written — never as a substitute for Notes or provenance ([gate-c.md](gate-c.md) · [solo-entry.md](solo-entry.md) · [hitl.md](hitl.md)).
+- **`lite` / `full`:**
+  - `review-stale`: clear when `Adv`+`Quality` (or `code-review-phase`) finish **after** rebuild `Last verify-pass at` + Review clean.
+  - `test-stale`: clear when acceptance evidence is current, `06` `Updated` (or `Run log`) is **after** rebuild `Last verify-pass at`, `Result: success`, and `Test path last run` matches profile.
+- **`skip-review`:** `review-stale` is N/A (clear); `test-stale` clears on fresh `Smoke-Task` **after** rebuild `Last verify-pass at` + updated escape pair.
 
-| When | Use |
-|------|-----|
-| **First-pass** independent Smoke success (E1 or skip-review) | Same Notes + evidence provenance — required for skip-review Prefer paid / Gate C escape pair |
-| **Prefer-re-smoke** after `fix-tests` + verify-pass | Same Notes + evidence provenance (overwrite / refresh evidence for current settle gen) |
+## Build Gate B check
 
-Do **not** invent a different first-pass Notes name. Other escape kinds (`docs-only` / `smoke-waive` / `gate-c-test-override`) still need named user yes + same-kind provenance ([hitl.md](hitl.md)).
-
-## Skip-review ordered recovery
-
-**SoT** for Mode×profile skip-review cell and mermaid ([stages.md](stages.md)) — do not invent a shorter order; stages.md is pointer-only.
-
-1. **Smoke fail** → Prefer `fix-tests` first (even if an escape pair exists). Prefer-re-smoke only after Last stage `fix-tests` + verify-pass ([derive-next.md](derive-next.md) · [derive-next-post.md](derive-next-post.md)). Parent **or** labeled solo (acting as orchestrator) may set Notes `smoke re-run` once before re-smoke launch ([hitl.md](hitl.md) · [solo-entry.md](solo-entry.md)).  
-2. **Smoke unpaid** → Prefer unpaid independent `smoke` (Build-writes-Smoke does not waive).  
-3. **Prefer paid** — when **skip-review Prefer paid** ([derive-next.md](derive-next.md)): Tests success (verify-pass + `Smoke source: Smoke-Task` + one escape Notes↔provenance — typically `smoke-pass` ↔ `smoke-pass-rerun` on first-pass or re-smoke; alias `smoke-pass (re-run)` — + stale cleared — [gate-c.md](gate-c.md)) **and** **Lenses clean**. Destination: if `merge` ∈ Gate C approved → Prefer `merge`; else Prefer `gate-c` ([derive-next-post.md](derive-next-post.md)).
-4. **Else** — Decision N ([decisions.md](decisions.md)): Smoke unpaid → ask escape **or run Smoke**; Smoke-Task set ∧ only escape missing → escape/drop only (**not** run Smoke). Do not drop profile or write escape Notes without named user yes.
-
-## Prefer order vs finalize-lens-plan (E1 / skip-review)
-
-**Intentional** Post-Build first-match ([derive-next-post.md](derive-next-post.md) · [lenses.md](lenses.md)): when **missing required api/db**, Prefer `finalize-lens-plan` **before Smoke and before Adv** — gates Prefer-re-smoke, E1/skip-review Smoke unpaid, Adv / `code-review-phase` / lenses / test. Safety: never Prefer Smoke or Adv with Lens plan=`none` while required api/db missing. After plan set: E1/skip-review unpaid Smoke (`Smoke source: Smoke-Task`) still before Adv.
-
-## Stale after rebuild / Amend
-
-**Orchestrated:** parent marks / clears `review-stale` / `test-stale` ([hitl.md](hitl.md)); stages return `candidate review-stale` / `candidate test-stale` only. **Labeled solo:** marks / clears when acting as orchestrator ([solo-entry.md](solo-entry.md)). Mark when prior Results look paid but design changed. Prefer unpaid review on Notes `review-stale` **before** Lens plan unpaid when Adv/Quality still look `clean` ([derive-next-post.md](derive-next-post.md)).
-Clear `test-stale` only once the affected required [acceptance evidence](#acceptance-evidence) is current and the applicable freshness rule below is met.
-
-### Lite / full clear
-
-- Clear `review-stale` when Run-log shows Adv+Quality (or `code-review-phase`) **after** rebuild **Last verify-pass at** **and** Review clean.  
-- Clear `test-stale` when `06` **Updated** (or Run-log `test-*`) is **after** that timestamp **and** Result **success** + matching Test path.
-
-### Skip-review clear
-
-- `review-stale` = N/A (clear).  
-- Clear `test-stale` on fresh `Smoke source: Smoke-Task` after **Last verify-pass at**.
-
-## Build Gate B check (first action)
-
-1. ¬ Design clean / Verify clean → `blocked — Design not clean` ([preflight.md](preflight.md) Before Build · [results.md](results.md))  
-2. **Grill open** → `blocked — Grill open` ([grill.md](grill.md))  
-3. ¬ **04a ok** → `blocked — 04a unpaid/dirty` ([preflight.md](preflight.md) Before Build)  
-4. Notes `design-stale` / `design-backloop` → `blocked — …`  
-5. ¬ **Gate B settled** → `blocked — Gate B not settled` (missing blocking approval+provenance, missing matching auto token, missing Build armed on async, gen mismatch — [gate-b.md](gate-b.md))  
-6. Else proceed
+In `build`, check in order: (1) Design clean → (2) Grill closed → (3) `04a ok` → (4) no `design-stale`/`design-backloop` → (5) Gate B settled (else `Result: blocked — Gate B not settled`).

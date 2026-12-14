@@ -1,52 +1,47 @@
 # Model selection
 
-Discover and select models at the start of every run, including resume on a different machine or account. Use **Expected Next**, the owning subflow in the [skill map](spawn-contract.md), and the models the current setup and license can launch. Recheck availability before each fresh Task. Model selection preserves the existing stage routing and Task boundaries.
+Discover launchable models at run start (and resume across machines/accounts) and recheck before each subagent launch using **Expected Next**, [spawn-contract.md](spawn-contract.md), and active runtime availability.
 
 ## Roles and tiers
 
-| Tier | Effort | Role | Family requirement |
-| --- | --- | --- | --- |
-| **Strong** | `high` | Orchestrator | Any eligible strong model |
-| **Strong** | `high` | Design and Design Review | Different LLM families from each other, for example GPT for Design and Gemini for Design Review |
-| **Medium** | `medium` | Code | A different LLM family from Review and Test |
-| **Medium** | `medium` | Review and Test | A family different from Code. Review and Test may share a family |
-| **Light** | `low` | Merge | An eligible light model with the tools needed for approved Git actions |
+| Tier | Effort | Role | Family rule |
+|------|--------|------|-------------|
+| Strong | `high` | Orchestrator | Any eligible strong model |
+| Strong | `high` | Design & Design Review | Different LLM families (e.g., GPT vs Gemini) |
+| Medium | `medium` | Code | Different LLM family from Review & Test |
+| Medium | `medium` | Review & Test | Different family from Code (Review & Test may share) |
+| Light | `low` | Merge | Eligible light model with Git tools |
 
-The tier follows the owning subflow, including bundled stages, retries, API/DB design reviews, smoke, and fixes. Two aliases, sizes, or effort presets from the same LLM line do not establish family independence. For example, two GPT variants are both GPT. Use runtime metadata to identify the underlying family when the selector is an alias.
-
-Use the exact effort in the table for launch and retry. `low` is reserved for Merge. Reject `xhigh`, `max`, and other efforts. If the launch tool cannot apply the required setting, use a verified fixed preset with the required effort or report the blocker.
+Tier applies to bundled stages, retries, API/DB reviews, smoke, and fixes. Aliases/sizes/presets from one LLM line share a family; check metadata to resolve aliases. Enforce exact effort (`low` = Merge only; reject `xhigh`/`max`); use a verified fixed preset if the launch tool lacks an effort parameter, or report blocked.
 
 ## Orchestrator startup
 
-Select a Strong model with `high` effort in the session or launcher when it supports selection. If the session is already fixed, report its actual model and any known or unverified tier or effort mismatch in the [startup line](#startup-line). Do not claim to have changed the active model. For a solo entry, announce the active session model against the role's tier and effort.
+Select Strong/`high` when supported; if session model is fixed, report actual model and any unverified tier/effort mismatch in the [startup line](#startup-line) without claiming a change. Solo entry: announce active session model vs role tier/effort.
 
 ## Resolve and launch
 
-1. Identify the host from the active spawn tool. Read its current subagent model list, spawn schema, or configured agent definitions. Use the intersection of the models the active account and provider expose and the selectors the spawn mechanism accepts. The runtime's allowlist, forced settings, and agent-definition precedence win. A chat model picker or public catalog alone cannot establish subagent availability. Confirm the agent can perform the stage's reads, edits, or tests. Use current local capability metadata to rank models. Treat provider names and model IDs in examples as illustrations.
-2. Plan the independent pairs before authoring starts. Check that an eligible Strong peer is available in a different family for Design Review, and that eligible Medium peers are available in a different family for Review and Test. For in-flight work, use the families that actually authored the current artifacts. Record successful launches in the run log with the role, actual ID or selector, and confirmed family so resume and re-entry can recover them.
-3. Filter by tier, family requirement, and required tools, then rank eligible models using runtime descriptions and verified capabilities. Apply the most specific compatible user override (stage, then tier, then run). If an override conflicts with a tier or family requirement, surface the conflict for a user decision. Pass the accepted exact ID or a native selector whose tier and family can be confirmed.
-4. On launch rejection or quota errors, refresh availability and try the next eligible candidate in the same tier while preserving family independence. If authoring has already happened, continue to exclude the authoring families for its reviewers. An unknown or substituted model cannot satisfy independence unless its identity can be confirmed. If no conforming selector is available, report the blocker through the parent and use the existing decision path for an explicit exception. If a Task already started, use the existing hard-stop and re-entry procedure.
+1. Read active spawn tool schema, subagent allowlist, and agent definitions (allowlists/agent overrides win; chat picker alone ≠ subagent availability). Confirm required read/edit/test tools. Treat doc model names as examples.
+2. Plan independent author/reviewer pairs before authoring; for in-flight runs, exclude `Author families` recorded on `00-run.md`. Log every launch's role, ID/selector, and family in `00-run.md` (`Author families` + `## Run log`).
+3. Filter by tier, family, and tools; rank via current capabilities; apply most specific compatible user override (stage → tier → run) or surface conflict for Decision N.
+4. On launch rejection/quota error: refresh availability, retry next eligible candidate in same tier preserving family independence (never count unconfirmed substitutions as independent); if none exist, report blocker via parent Decision N / hard-stop.
 
 ## Runtime bindings
 
-| Runtime | Discovery and launch |
-| --- | --- |
-| **Cursor** | Use the local `Task` tool and its subagent allowlist (such as `available_subagent_models` when exposed). Use `generalPurpose` when supported. Pass the accepted model slug or built-in selector such as `fast`. When direct selection is limited, use a matching configured custom subagent with a supported `model` field if the client exposes one. [Cursor subagents](https://cursor.com/docs/subagents#model-configuration) |
-| **Antigravity** | Use `invoke_subagent`. Resolve the role's tier and required family against the active catalog and selector schema. For SDK agents with an exact override, use the supported model name in `SubagentConfig.model` on the existing endpoint. [App and CLI](https://antigravity.google/docs/subagents/) · [SDK](https://antigravity.google/docs/sdk/subagents/) |
-| **Codex** | Use `list_agent_models` when available, then pass the selected ID to `spawn_agent`. Where selection goes through a configured custom agent, use its `model` and honor its precedence over spawn arguments. Use the general-purpose agent when it supports the stage. [Codex subagents](https://developers.openai.com/codex/subagents) |
-| **Claude Code** | Use `Agent` (or `Task` on older versions). Pass an allowed family alias when the invocation schema exposes one. A configured custom agent can specify a full ID where supported. Account for provider allowlists, forced overrides, and hooks. Use `/tasks` or runtime metadata to confirm the model when available. [Claude Code subagents](https://code.claude.com/docs/en/sub-agents#choose-a-model) |
-| **Other runtimes** | Use the active host's native isolated-agent tool, discovery surface, and supported selector or agent definition. Apply the same ranking and fallback rules. Keep the host's existing provider, endpoint, credentials, and execution permissions. |
+| Runtime | Discovery & launch |
+|---------|--------------------|
+| **Cursor** | `Task` tool + allowlist (`available_subagent_models` / `generalPurpose` / `fast` or configured custom subagent). [Docs](https://cursor.com/docs/subagents#model-configuration) |
+| **Antigravity** | `invoke_subagent` against active catalog/schema (`SubagentConfig.model` for SDK overrides). [App/CLI](https://antigravity.google/docs/subagents/) · [SDK](https://antigravity.google/docs/sdk/subagents/) |
+| **Codex** | `list_agent_models` → `spawn_agent` (configured custom agent `model` takes precedence). [Docs](https://developers.openai.com/codex/subagents) |
+| **Claude Code** | `Agent` (or `Task`) with allowed family alias or custom agent ID (`/tasks` to confirm). [Docs](https://code.claude.com/docs/en/sub-agents#choose-a-model) |
+| **Other** | Active runtime's isolated subagent tool, discovery surface, and existing credentials/permissions. |
 
 ### Runner picker
 
-In the dotfiles repo, run `python3 AI/runner/choose-model.py <role>` for a fresh discovery of the local Codex and Antigravity catalogs. The picker uses available catalog descriptions and provider presets to classify candidates. The active launch tool still determines which selectors it can use. Pass `--runtime` for each runtime the launcher can use. For other runtimes, custom models, or a narrower launch allowlist, pass the current launchable inventory with `--inventory -` using a JSON array of entries with `runtime`, `model`, `family`, and `tier` (`strong`, `medium`, or `light`). Each entry also needs the supported `effort` to pass to the launcher, or a verified `preset` when the selector encodes the effort. Build that inventory from the active setup each run.
-
-For Design Review, DB Review, Review, and Test, pass `--author-family` for every actual author family recorded for the artifacts under review. A result marked `preview` is only a proposed pairing before authoring. On a launch rejection, refresh and retry with `--unavailable` for the rejected selector. A run with only one eligible family can use it for unpaired roles. For paired roles, report the missing independent peer and use the existing explicit exception path.
-
-When a role requires a specific family, pass `--family` with its name. Keep independent peer runtimes in the inventory so the picker can confirm the pairing before authoring.
+In `dotfiles`, run `python3 AI/runner/choose-model.py <role>` (Codex + Antigravity catalogs). Pass `--runtime <rt>` per allowed launcher, `--inventory -` (JSON entries with `runtime`, `model`, `family`, `tier`, and `effort` or `preset`) for custom/restricted inventories, `--author-family <fam>` for reviewers (`preview` = pre-authoring proposal only), `--unavailable <item>` on launch rejection, and `--family <fam>` when pinning a family.
 
 ## Startup line
 
-Before each launch, the parent shows the user `<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <selection reason>`. Include the tier and, where applicable, the family pairing or fallback. Give the Task that line for its first progress update. For an already-running session with a fixed effort, report its actual effort or `effort unavailable` if the runtime does not expose it.
+Before each launch (and in subagent's first update):
+`<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <tier, family pairing/fallback, selection reason>`
 
-Show the exact ID when it is known. For an alias or tier with no confirmed ID, use `<selector> (resolved by runtime)`. If the host chooses the model and hides its ID, use `runtime default (ID unavailable)` or `inherited session model (ID unavailable)` as applicable. If launch metadata reveals the actual ID or a substitution, update the user with the actual model and use it in the Task's first update when available. For orchestrator and solo startup, show the active session ID and selection reason, or `session model (ID unavailable)` when hidden.
+For unconfirmed IDs use `<selector> (resolved by runtime)`, `runtime default (ID unavailable)`, `inherited session model (ID unavailable)`, or `session model (ID unavailable)`; update user if launch metadata reveals an ID or substitution.
