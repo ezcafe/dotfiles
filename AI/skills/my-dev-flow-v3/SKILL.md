@@ -31,8 +31,7 @@ description: >-
 | `skip-review` | Set profile `skip-review` only if Mode `simple` and legal ([lenses.md](lenses.md)); else Decision N |
 | `grill` / stress-test plan | Run [grill.md](grill.md) only |
 | Solo subflow | Follow [hitl.md](hitl.md#solo-subflow-entry) |
-| In-flight v1 resume | Stay on `my-dev-flow` / v1 subflows ([CUTOVER.md](CUTOVER.md)) |
-| Former v2 slug / new work | Route to `my-dev-flow-v3` (+ v3 subflows); never route to `my-dev-flow-v2*` |
+| Former v1/v2 slug / new work | Route to `my-dev-flow-v3` (+ v3 subflows); v1 and v2 skills are removed |
 
 ## Hard rules
 

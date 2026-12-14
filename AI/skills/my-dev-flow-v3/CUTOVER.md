@@ -2,9 +2,8 @@
 
 ## Rules
 
-- **New work:** Always start with `my-dev-flow-v3` and the `my-dev-flow-v3-*` subflows.
-- **v2 removed:** `my-dev-flow-v2*` has been removed from source and Cursor discovery. Do not resume a v2 path.
-- **v1:** Kept discoverable only to finish in-flight v1 runs. Do not mix v1 and v3 run cards inside the same slug folder.
+- **New runs:** Always start with `my-dev-flow-v3` and the `my-dev-flow-v3-*` subflows.
+- **v1 & v2 removed:** `my-dev-flow` (v1) and `my-dev-flow-v2*` have been removed from `AI/skills/`. Do not route to v1 or v2 skill paths.
 
 ## Key differences in v3 (with examples)
 
