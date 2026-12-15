@@ -4,7 +4,7 @@ When Build/review proves design contracts or IA wrong (subagents return `candida
 
 1. Add `design-backloop` to `Stale flags` on `00-run.md`.
 2. Increment `Gate B settle gen` (+1); clear `Gate B approved`, `Build armed`, `gate-b auto`; set `Gate B settled after backloop: no`.
-3. Reset `Last Verify: pending`, `Last verify-pass at: none`, `Last verify settle-gen: none`.
+3. Reset `Last Verify: pending`, `Last verify-pass at: none`, `Last verify settle-gen: none`, `Verify attempts: 0`.
 4. Set `03a-design-review-log.md` and any `clean` Isolated `03a*` → `pending`.
 5. Keep `review-stale` / `test-stale` ([verify.md](verify.md)).
 6. Routing in [turn-loop.md](../SKILL.md#turn-loop) stays Pre-Build while `design-backloop` is set.

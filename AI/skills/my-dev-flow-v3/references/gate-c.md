@@ -7,9 +7,9 @@
 | Profile | Required |
 |---------|----------|
 | `lite` / `full` | `06-test-log.md` = `success`, `Test path last run` matches profile, `review-stale` and `test-stale` cleared ([verify.md](verify.md)) |
-| `skip-review` | `Last Verify: verify-pass`, `Smoke source: Smoke-Task`, escape `Notes` ↔ `Provenance` pair, `test-stale` cleared |
+| `skip-review` | `Last Verify: verify-pass`, `test-stale` cleared, and either (`Smoke source: Smoke-Task` + escape `Notes` ↔ `Provenance` pair) **or** user-quoted waiver (`docs-only` / `smoke-waive` / `gate-c-test-override`) |
 
-Typical `skip-review` escape pair: `Notes: smoke-pass` (alias `smoke-pass (re-run)`) ↔ `Provenance: smoke-pass-rerun` (`evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>`). Prose/`06` Result alone never substitutes. Other waivers (`docs-only`, `smoke-waive`, `gate-c-test-override`) require user quote provenance ([hitl.md](hitl.md#notes-and-provenance-pairs)).
+Typical `skip-review` escape pair: `Notes: smoke-pass` (alias `smoke-pass (re-run)`) ↔ `Provenance: smoke-pass-rerun` (`evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>`). Prose/`06` Result alone never substitutes. Explicit smoke waivers (`docs-only`, `smoke-waive`, `gate-c-test-override`) require user quote provenance ([hitl.md](hitl.md#notes-and-provenance-pairs)) and cannot waive `test-stale` after a subsequent rebuild or waive E1 (`full`+`full`).
 
 ## Gate C checklist
 

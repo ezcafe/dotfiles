@@ -6,7 +6,7 @@
 2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/references/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) unsafe jumps).  
 3. Else proceed.
 
-Two options + recommendation → `03-design.md` (Result **`done`**) + TDD-ready `04-tasks.md`. Follow [03-design.md](../../my-dev-flow-v3/assets/03-design.md) so `03-design.md` explains options, trade-offs, and design pattern choice in detail with concrete examples (file paths, interfaces, schemas, or flow snippets). Propose Has API/DB in After (do **not** write card Has).
+Two options + recommendation → `03-design.md` (Result **`done`**) + TDD-ready `04-tasks.md`, carrying active `02b-grill.md` Material Decision IDs and verified codebase facts forward. Follow [03-design.md](../../my-dev-flow-v3/assets/03-design.md) so `03-design.md` explains options, trade-offs, and design pattern choice in detail with concrete examples (file paths, interfaces, schemas, or flow snippets). Propose Has API/DB in After (do **not** write card Has).
 
 **Design present** after this stage: `03` exists **and** Result `done` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
 

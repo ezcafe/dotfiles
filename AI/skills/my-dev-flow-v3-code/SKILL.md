@@ -44,7 +44,7 @@ Red → verify fail → minimal Green → verify pass → Refactor. Delete produ
 ## Build prerequisites ([gate-b.md](../my-dev-flow-v3/references/gate-b.md))
 
 - **Blocking:** `Gate B approved: yes — gen:<N>` + `Provenance: gate-b-approved` matching current `Gate B settle gen`.
-- **Auto:** `Notes` / `Run log` has `gate-b auto — gen:<N>` (Mode `simple` only when `API=DB=auth=no` explicitly; `unknown` ≠ `no`).
+- **Auto:** `Notes` / `Run log` has `gate-b auto — gen:<N>` (Mode `simple` only when `auth/PII/schema=no` and `API`/`DB` are `no` or verified `tiny-contract-tweak`; `unknown` ≠ `no`).
 - **Async:** `Build armed: yes — gen:<N>` + `Run log` arm matching current `Gate B settle gen`.
 
 Mode `full` Gate B is always blocking. If not settled, return `Result: blocked — Gate B not settled` (`blocking` / `auto` / `async` / `stale`).

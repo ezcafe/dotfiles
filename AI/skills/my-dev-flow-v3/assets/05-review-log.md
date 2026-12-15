@@ -11,6 +11,8 @@
 
 **Result:** pending | clean | needs fix
 
+*(Check structural simplification after the green vertical slices land, and flag tests coupled to internal helpers or mocking internal collaborators instead of system boundaries.)*
+
 ## Merged
 
 **Result:** pending | clean | needs fix

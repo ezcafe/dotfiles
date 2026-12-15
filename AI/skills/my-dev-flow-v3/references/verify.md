@@ -2,15 +2,15 @@
 
 ## Verify gate
 
-`build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts; Decision N on 3rd `verify-fail`).
+`build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts tracked in `00-run.md` `Verify attempts`; Decision N on 3rd `verify-fail`).
 
-On `verify-pass`, parent stamps `00-run.md` same turn:
+On `verify-fail`, parent increments `Verify attempts` (+1) on `00-run.md`. On `verify-pass`, parent resets `Verify attempts: 0` and stamps `00-run.md` same turn:
 - `Last Verify: verify-pass`
 - `Last verify-pass at: <ISO-8601 local timestamp>`
 - `Last verify settle-gen: <current Gate B settle gen>`
 - `build` may set `Smoke source: Build-verify` on `06` (does not pay independent Smoke).
 
-Never advance if `Last Verify: verify-pass` and `Last verify-pass at: none`.
+Also reset `Verify attempts: 0` when bumping `Gate B settle gen` or switching stages. Never advance if `Last Verify: verify-pass` and `Last verify-pass at: none`.
 
 ## Acceptance evidence
 
@@ -22,16 +22,16 @@ Never advance if `Last Verify: verify-pass` and `Last verify-pass at: none`.
 ## Independent Smoke
 
 Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` never substitutes).
-- **E1 (`full`+`full`):** `Smoke-Task` required after rebuild `Last verify-pass at` before `adversarial`.
-- **`skip-review`:** `Smoke-Task` + escape `Notes` ↔ `Provenance` (`smoke-pass` ↔ `smoke-pass-rerun` evidence) required; clear `smoke re-run` Note when stamping `smoke-pass` ([gate-c.md](gate-c.md)).
+- **E1 (`full`+`full`):** `Smoke-Task` required after rebuild `Last verify-pass at` before `adversarial` (including after `fix-review` rebuilds; `docs-only`/`smoke-waive` never waives E1).
+- **`skip-review`:** Requires `Last Verify: verify-pass`, `test-stale` cleared, and either `Smoke-Task` + escape `Notes` ↔ `Provenance` (`smoke-pass` ↔ `smoke-pass-rerun` evidence) **or** an explicit user-quoted smoke waiver (`docs-only`, `smoke-waive`, or `gate-c-test-override` with `user: "<≥12 chars>"`). Clear `smoke re-run` Note when stamping `smoke-pass` ([gate-c.md](gate-c.md)).
 
 ## `skip-review` ordered recovery
 
 1. Missing required `api`/`db` → `finalize-lens-plan` first.
 2. Smoke failed → `fix-tests` first (re-smoke only after `fix-tests` `verify-pass`).
-3. Smoke unpaid → `smoke` (`Smoke-Task`).
+3. Smoke unpaid (no `Smoke-Task` and no user-quoted `docs-only`/`smoke-waive`/`gate-c-test-override` waiver) → `smoke` (`Smoke-Task`).
 4. Tests success + Lenses clean → `merge` (if `merge` ∈ `Gate C approved`) or `gate-c`.
-5. Else Decision N: Smoke unpaid → ask escape vs run Smoke; `Smoke-Task` set + escape missing → ask escape vs drop to `lite` (never drop/waive without consent).
+5. Else Decision N: Smoke unpaid → ask user waiver (`docs-only` / `smoke-waive` with quote) vs run `smoke`; `Smoke-Task` set + escape missing → ask escape vs drop to `lite` (never drop/waive without consent).
 
 ## Stale after rebuild or Amend
 

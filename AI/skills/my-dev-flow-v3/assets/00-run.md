@@ -4,7 +4,7 @@
 - **Mode:** simple | full
 - **Review profile:** full | lite | skip-review
 - **Has UI / API / DB / auth/PII/schema:** unknown | unknown | unknown | unknown
-  *(each `yes` | `no` | `unknown`; `unknown` is not `no` — resolve to explicit `yes` or `no` before Gate B auto or skip-review. Gate B auto checks API/DB/auth only ([gate-b.md](../references/gate-b.md)); skip-review checks all four ([lenses.md](../references/lenses.md)).)*
+  *(each `yes` | `no` | `unknown`; `unknown` is not `no` — resolve to explicit `yes` or `no` before Gate B auto or skip-review. Gate B auto checks API/DB/auth, allowing verified `tiny-contract-tweak` ([gate-b.md](../references/gate-b.md)); skip-review checks all four ([lenses.md](../references/lenses.md)).)*
 - **Status:** running
 - **Last stage:** 
 - **Next:** 
@@ -16,6 +16,8 @@
 - **Last Verify:** pending
 - **Last verify-pass at:** none
 - **Last verify settle-gen:** none
+- **Verify attempts:** 0
+- **Round:** 0
 - **Lens plan:** none
 - **Pending parallel:** none
 - **Stale flags:** none

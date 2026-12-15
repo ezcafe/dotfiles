@@ -4,7 +4,7 @@ This guide explains where each core practice in `my-dev-flow-v3` comes from and 
 
 | Practice | Source | How v3 applies it (example) |
 |----------|--------|-----------------------------|
-| **Frontier grilling rounds** | [mattpocock/grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) | [grill.md](grill.md) groups unsettled design choices into one round where `"yes"` accepts each recommendation; subagents relay questions via the parent. |
+| **Design-tree frontier grilling** | [mattpocock/grill-me](https://github.com/mattpocock/skills/tree/main/skills/productivity/grill-me) · [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) | [grill.md](grill.md) resolves codebase facts first, maps a dependency-ordered Design Tree, asks only unblocked high-impact frontier rounds with `➡️` recommendations, and logs settled decisions in `02b-grill.md` (or runs statelessly standalone). |
 | **Brainstorm hard-gate** | [obra/brainstorming](https://github.com/obra/superpowers/blob/main/skills/brainstorming/SKILL.md) | [brainstorm.md](brainstorm.md) blocks `design` and `design-phase` until the user confirms intent (`Notes: ideation-confirmed` + user quote). |
 | **TDD iron law** | [obra/tdd](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md) | [my-dev-flow-v3-code](../../my-dev-flow-v3-code/SKILL.md) enforces red → verify fail → minimal green → refactor; code written before a failing test is deleted. |
 | **APEX step loading** | [Melvynx/aiblueprint apex](https://github.com/Melvynx/aiblueprint) | [turn-loop.md](../SKILL.md#turn-loop) keeps per-turn context to 3–4 files (`00-run.md` + `turn-loop.md` + active stage/gate files). |

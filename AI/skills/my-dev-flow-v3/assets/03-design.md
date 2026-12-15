@@ -29,6 +29,11 @@ Use an established design pattern when it solves a concrete problem in this chan
 
 Name the chosen pattern (or direct approach), map the exact files/components to their roles, and explain its benefits and costs compared with the alternative using a concrete walkthrough.
 
+## Test seams & boundaries
+
+- **Public seams (deep modules):** Narrow entry interfaces where callers and TDD tests enter without touching internal helpers.
+- **External boundaries (mockable) vs. real internals:** List true system boundaries (external APIs, clock/time, randomness, external I/O); keep internal collaborators real in tests.
+
 ## Proposed Has (orchestrator applies to card)
 
 Record proposed values below; the parent (or solo runner) updates `00-run.md` per [lenses.md](../references/lenses.md) and [hitl.md](../references/hitl.md).

@@ -1,5 +1,16 @@
 # HITL, ownership, Decision N
 
+## When to ask the user
+
+Ask for user input or approval **only when necessary**:
+1. **Ambiguous intent (`ideation`):** goal, scope, or acceptance criteria are unclear. If the initial prompt is already unambiguous, Step 0 stamps `ideation-confirmed` directly from the prompt without asking ([brainstorm.md](brainstorm.md)).
+2. **High-impact unsettled decisions (`grill`):** irreversible or conflicting product/architecture choices that cannot be resolved from the codebase/docs ([grill.md](grill.md)).
+3. **Risky design boundaries (`gate-b`):** Mode `full`, or Mode `simple` with non-tiny `API`/`DB` or any `auth/PII/schema` ([gate-b.md](gate-b.md)).
+4. **Shared/irreversible Git actions (`gate-c`):** always before `commit`, `push`, `PR`, or `merge` ([gate-c.md](gate-c.md)).
+5. **Unrecoverable blockers (`Decision N`):** 3x failures, unauthorized out-of-scope edits, rule conflicts, or missing independent model family.
+
+Do **not** interrupt the user for routine defaults, objective `tiny-contract-tweak` classification, or passing automatic stages.
+
 ## Ownership (Orchestrated vs Solo)
 
 - **Orchestrated subagent:** never asks user directly; write questions to artifact + `Blocked / questions for user` + hard stop `hitl:<kind>` ([spawn-contract.md](spawn-contract.md)). Never writes parent-only fields on `00-run.md`; returns `candidate …` / `proposed Has` only.
@@ -11,7 +22,7 @@
 - `Gate B settle gen`, `Gate B approved`, `Build armed`, `Gate B settled after backloop`, `gate-b auto — gen:<N>`
 - `Gate C approved`
 - `Has UI / API / DB / auth/PII/schema`, `Review profile` drops
-- `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`
+- `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`, `Verify attempts`
 - `Stale flags` (and legacy lifecycle Notes): `design-stale`, `design-backloop`, `review-stale`, `test-stale`, `waiting — <reason>` *(never set `design-stale` on Mode `simple` — upgrade first)*
 - Waivers/consents/escapes: `ideation-confirmed`, `ideation-skip`, `grill-skip`, `04a skipped`, `tiny-contract-tweak`, `has-flip — …`, `smoke-pass`, `smoke re-run`, `docs-only`, `smoke-waive`, `gate-c-test-override`
 
@@ -43,11 +54,11 @@ Never invent user quotes. Every consent/waiver/escape Note requires a matching `
 | `Gate C approved` | `gate-c-approved` | `user: "<exact words ≥12 chars>"` |
 | `docs-only` / `smoke-waive` / `gate-c-test-override` | same key | `user: "<exact words ≥12 chars>"` |
 | `smoke-pass` (alias `smoke-pass (re-run)`) | `smoke-pass-rerun` | `evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>` |
-| `ideation-confirmed` | `ideation-confirmed` | `user: "<exact words ≥12 chars>"` |
+| `ideation-confirmed` | `ideation-confirmed` | `user: "<exact words ≥12 chars>"` (from HITL reply or clear initial prompt at Step 0) |
 | `ideation-skip` / `ideation skipped — <reason>` | `ideation-skip` | `user: "<exact words ≥12 chars>"` or skip/spike evidence |
 | `grill-skip` / `grill skipped — <reason>` | `grill-skip` | `user: "<exact words ≥12 chars>"` or skip evidence |
 | `04a skipped` / `04a skipped — <reason>` | `04a-skipped` | `user: "<exact words ≥12 chars>"` |
-| `tiny-contract-tweak — <reason>` | `tiny-contract-tweak` | `user: "<exact words ≥12 chars>"` or tiny approval evidence |
+| `tiny-contract-tweak — <reason>` | `tiny-contract-tweak` | `evidence: <scope summary>` (or user quote) |
 | `gate-b auto — gen:<N>` | *(token itself)* | `Notes` or `Run log` matching current `Gate B settle gen` |
 | `Build armed: yes — gen:<N>` | *(card field)* | `Build armed` + `Run log` arm matching current `Gate B settle gen` |
 
@@ -55,7 +66,7 @@ Never invent user quotes. Every consent/waiver/escape Note requires a matching `
 
 - **Gate A:** Soft (escalate Decision N).
 - **Grill:** Orchestrated = Parent-relay each frontier round; Solo = ask in chat before Design ([grill.md](grill.md)).
-- **Gate B:** `full` = blocking; `simple` = `auto` iff `API=DB=auth=no` explicit, else blocking ([gate-b.md](gate-b.md)).
+- **Gate B:** `full` = blocking; `simple` = `auto` iff `auth=no` and `API`/`DB` are `no` or verified `tiny-contract-tweak`, else blocking ([gate-b.md](gate-b.md)).
 - **Gate C:** Always blocking ([gate-c.md](gate-c.md)).
 
 ## Decisions and max rounds

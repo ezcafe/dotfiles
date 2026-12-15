@@ -41,6 +41,8 @@ class NextStepTests(unittest.TestCase):
             "Last Verify": "pending",
             "Last verify-pass at": "none",
             "Last verify settle-gen": "none",
+            "Verify attempts": "0",
+            "Round": "0",
             "Lens plan": "none",
             "Pending parallel": "none",
             "Stale flags": "none",
@@ -234,6 +236,237 @@ class NextStepTests(unittest.TestCase):
         self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** pending\n\n## Quality\n**Result:** pending\n")
         self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** pending\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "smoke")
+
+    def test_clear_prompt_at_step_0_skips_ideation_roundtrip(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Notes="ideation-confirmed",
+                Provenance='ideation-confirmed — user: "round tax half-up at 2 decimals"',
+            ),
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design-phase")
+
+    def test_tiny_contract_tweak_keeps_simple_gate_b_auto(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | no | no",
+                    "Notes": "ideation-confirmed, grill-skip, tiny-contract-tweak — 1 optional field",
+                    "Provenance": 'ideation-confirmed — user: "Add optional note"; grill-skip — user: "Skip"; tiny-contract-tweak — evidence: 1 field in 1 package',
+                }
+            ),
+        )
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "gate-b")
+        self.assertEqual(res["gate_b_tier"], "auto")
+
+    def test_verify_fail_retries_and_caps_at_three_for_build_and_fix_stages(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Notes="ideation-confirmed, grill-skip, gate-b auto — gen:0",
+                Provenance='ideation-confirmed — user: "Fix helper"; grill-skip — user: "Skip grill"',
+                **{
+                    "Last stage": "build",
+                    "Last Verify": "verify-fail",
+                    "Verify attempts": "1",
+                },
+            ),
+        )
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Notes="ideation-confirmed, grill-skip, gate-b auto — gen:0",
+                Provenance='ideation-confirmed — user: "Fix helper"; grill-skip — user: "Skip grill"',
+                **{
+                    "Last stage": "build",
+                    "Last Verify": "verify-fail",
+                    "Verify attempts": "3",
+                },
+            ),
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Decision N")
+
+        # fix-review verify-fail stays in post-build and retries fix-review until cap
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "fix-review",
+                    "Last Verify": "verify-fail",
+                    "Last verify settle-gen": "0",
+                    "Verify attempts": "2",
+                }
+            ),
+        )
+        res_fix = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_fix["phase"], "post-build")
+        self.assertEqual(res_fix["next"], "fix-review")
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "fix-tests",
+                    "Last Verify": "verify-fail",
+                    "Last verify settle-gen": "0",
+                    "Verify attempts": "3",
+                }
+            ),
+        )
+        res_cap = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_cap["phase"], "post-build")
+        self.assertEqual(res_cap["next"], "Decision N")
+
+    def test_e1_after_fix_review_runs_smoke_before_adversarial(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Last stage": "fix-review",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:00:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Stale flags": "review-stale, test-stale",
+                },
+            ),
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** pending\n\n## Quality\n**Result:** pending\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** pending\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "smoke")
+
+    def test_review_stale_advances_from_adversarial_to_quality(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Last stage": "adversarial",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:05:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Stale flags": "review-stale",
+                },
+            ),
+        )
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n")
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** pending\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "quality")
+
+    def test_parallel_lenses_and_merge_findings(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | yes | no",
+                    "Lens plan": "api, db",
+                    "Last stage": "code-review-phase",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:05:00+07:00",
+                    "Last verify settle-gen": "0",
+                }
+            ),
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** pending\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "lens-api|lens-db")
+        self.assertEqual(res["skill"], "my-dev-flow-v3-review")
+
+        self.write("05-lens-api.md", "# Lens\n\n**Lens:** api\n**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "lens-db")
+
+        self.write("05-lens-db.md", "# Lens\n\n**Lens:** db\n**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "merge-findings")
+
+    def test_skip_review_user_waiver_and_boundary_parsing(self):
+        # User-quoted docs-only waiver satisfies skip-review without forcing smoke
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Review profile": "skip-review",
+                    "Last stage": "build",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Notes": "docs-only",
+                    "Provenance": 'docs-only — user: "Typo fix in README only"',
+                }
+            ),
+        )
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Build-verify\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c")
+
+        # Substring collision in Notes must not count as smoke-pass
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Review profile": "skip-review",
+                    "Last stage": "smoke",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Notes": "smoke-pass-blocked",
+                    "Provenance": "smoke-pass-rerun — evidence: Smoke-Task",
+                }
+            ),
+        )
+        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Smoke source:** Smoke-Task\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Decision N")
+
+        # Gate B approved: no must not settle Gate B even with prior provenance
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Gate B approved": "no",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Build full flow"; grill-skip — user: "Skip grill"; gate-b-approved — user: "Yes build at gen 0"',
+                },
+            ),
+        )
+        self.write("01a-gate-a.md", "# Gate A\n\n**Result:** ok\n")
+        self.write("02-skim.md", "# Skim\n\n**Result:** done\n")
+        self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
+        self.write("02b-grill.md", "# Grill\n\n**Result:** frontier-empty\n")
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
+        self.write("03a-api-contract-review.md", "# API\n\n**Result:** clean\n")
+        self.write("03a-db-design-review.md", "# DB\n\n**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+
+    def test_mid_run_upgrade_design_stale_routes_to_design(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Gate B settle gen": "1",
+                    "Stale flags": "design-stale",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Upgrade to full"; grill-skip — user: "Skip grill"',
+                },
+            ),
+        )
+        self.write("01a-gate-a.md", "# Gate A\n\n**Result:** ok\n")
+        self.write("02-skim.md", "# Skim\n\n**Result:** done\n")
+        self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design")
 
 
 if __name__ == "__main__":

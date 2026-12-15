@@ -156,12 +156,12 @@ def active_stale_flags(fields: dict[str, str]) -> set[str]:
 
 def has_note(fields: dict[str, str], prefix: str) -> bool:
     notes = fields.get("notes", "").lower()
-    return prefix.lower() in notes
+    return bool(re.search(rf"(?<![a-z0-9-]){re.escape(prefix.lower())}(?![a-z0-9-])", notes))
 
 
 def has_provenance(fields: dict[str, str], key: str) -> bool:
     prov = fields.get("provenance", "").lower()
-    return key.lower() in prov
+    return bool(re.search(rf"(?<![a-z0-9-]){re.escape(key.lower())}(?![a-z0-9-])", prov))
 
 
 def is_paused_wait(fields: dict[str, str]) -> bool:
@@ -183,7 +183,7 @@ def is_paused_wait(fields: dict[str, str]) -> bool:
 def is_gate_b_settled(fields: dict[str, str], run_log: list[str], gen: int) -> bool:
     gen_tag = f"gen:{gen}"
     gate_b = fields.get("gate b approved", "").lower()
-    if gate_b not in {"", "none"} and has_provenance(fields, "gate-b-approved"):
+    if gate_b.startswith("yes") and has_provenance(fields, "gate-b-approved"):
         if gen_tag in gate_b or f"gen:{gen}" in " ".join(run_log).lower():
             return True
     armed = fields.get("build armed", "").lower()
@@ -200,7 +200,9 @@ def is_gate_b_settled(fields: dict[str, str], run_log: list[str], gen: int) -> b
 
 
 def skill_for(stage: str) -> str:
-    if stage.startswith("lens-"):
+    if stage.startswith("lens-") or (
+        "|" in stage and all(part.startswith("lens-") for part in stage.split("|"))
+    ):
         return "my-dev-flow-v3-review"
     return SKILL_MAP.get(stage, "none")
 
@@ -230,6 +232,12 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
     except ValueError:
         settle_gen = 0
         warnings.append("Invalid Gate B settle gen integer; defaulting to 0")
+
+    try:
+        verify_attempts = int(fields.get("verify attempts", "0"))
+    except ValueError:
+        verify_attempts = 0
+        warnings.append("Invalid Verify attempts integer; defaulting to 0")
 
     # Legal Mode x profile check
     if (mode == "simple" and profile == "full") or (mode == "full" and profile == "skip-review"):
@@ -271,6 +279,7 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
         }
 
     # Phase selector
+    last_stage = fields.get("last stage", "").lower()
     last_verify = fields.get("last verify", "").lower()
     last_verify_gen_raw = fields.get("last verify settle-gen", "none").lower()
     try:
@@ -280,6 +289,8 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
 
     if "design-backloop" in stale or "design-stale" in stale:
         phase = "pre-build"
+    elif last_stage in {"fix-review", "fix-tests"} and last_verify != "verify-pass" and last_verify_gen == settle_gen:
+        phase = "post-build"
     elif last_verify != "verify-pass" or last_verify_gen != settle_gen:
         phase = "pre-build"
     else:
@@ -288,8 +299,8 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
     tiny = has_note(fields, "tiny-contract-tweak") and has_provenance(fields, "tiny-contract-tweak")
 
     if phase == "pre-build":
-        return eval_pre_build(run_dir, fields, run_log, mode, has, stale, settle_gen, tiny, warnings)
-    return eval_post_build(run_dir, fields, run_log, mode, profile, has, stale, tiny, warnings)
+        return eval_pre_build(run_dir, fields, run_log, mode, has, stale, settle_gen, verify_attempts, tiny, warnings)
+    return eval_post_build(run_dir, fields, run_log, mode, profile, has, stale, verify_attempts, tiny, warnings)
 
 
 def eval_pre_build(
@@ -300,14 +311,24 @@ def eval_pre_build(
     has: dict[str, str],
     stale: set[str],
     settle_gen: int,
+    verify_attempts: int,
     tiny: bool,
     warnings: list[str],
 ) -> dict[str, Any]:
+    gate_b_tier = (
+        "auto"
+        if mode == "simple"
+        and has["auth"] == "no"
+        and ((has["api"] == "no" and has["db"] == "no") or tiny)
+        else "blocking"
+    )
+
     def res(nxt: str, reason: str, blocked_by: list[str] | None = None) -> dict[str, Any]:
         return {
             "phase": "pre-build",
             "next": nxt,
             "skill": skill_for(nxt),
+            "gate_b_tier": gate_b_tier,
             "reason": reason,
             "blocked_by": blocked_by or [],
             "warnings": warnings,
@@ -444,6 +465,10 @@ def eval_pre_build(
         return res("gate-b", "design-backloop requires fresh Gate B settle after backloop")
 
     if design_clean and ok_04a and settled and "design-backloop" not in stale:
+        last_stage = fields.get("last stage", "").lower()
+        last_verify = fields.get("last verify", "").lower()
+        if last_stage == "build" and last_verify != "verify-pass" and verify_attempts >= 3:
+            return res("Decision N", f"build failed verification {verify_attempts} times (>= 3)", ["verify-fail cap reached"])
         return res("build", "Design clean, 04a ok, and Gate B settled")
 
     return res("Decision N", "No Pre-Build routing condition matched", ["unmatched pre-build state"])
@@ -457,6 +482,7 @@ def eval_post_build(
     profile: str,
     has: dict[str, str],
     stale: set[str],
+    verify_attempts: int,
     tiny: bool,
     warnings: list[str],
 ) -> dict[str, Any]:
@@ -482,7 +508,9 @@ def eval_post_build(
 
     # Row 5 & 6: verify-pass checks
     if last_verify != "verify-pass":
-        return res(last_stage or "build", f"Last Verify is '{last_verify or 'pending'}' (retry if attempts < 3 else Decision N)")
+        if verify_attempts >= 3:
+            return res("Decision N", f"{last_stage or 'build'} failed verification {verify_attempts} times (>= 3)", ["verify-fail cap reached"])
+        return res(last_stage or "build", f"Last Verify is '{last_verify or 'pending'}' (attempt {verify_attempts}/3; retry)")
     if last_verify_at in {"", "none"}:
         return res("Stop", "Last Verify is verify-pass but Last verify-pass at is 'none' — stamp ISO-8601 timestamp first")
 
@@ -502,9 +530,17 @@ def eval_post_build(
     smoke_source = (field_in_file(test_log, "Smoke source") or "").lower()
     test_path_run = (field_in_file(test_log, "Test path last run") or fields.get("test path last run", "")).lower()
 
+    escape_smoke = has_note(fields, "smoke-pass") and has_provenance(fields, "smoke-pass-rerun")
+    escape_waiver = any(
+        has_note(fields, k) and has_provenance(fields, k)
+        for k in ("docs-only", "smoke-waive", "gate-c-test-override")
+    )
+    smoke_waived_skip = (profile == "skip-review") and ("test-stale" not in stale) and escape_waiver
+
     is_e1 = mode == "full" and profile == "full"
-    smoke_required = is_e1 or profile == "skip-review"
-    smoke_unpaid = smoke_required and smoke_source != "smoke-task"
+    smoke_unpaid = (is_e1 and smoke_source != "smoke-task") or (
+        profile == "skip-review" and smoke_source != "smoke-task" and not smoke_waived_skip
+    )
     smoke_failed = test_res == "smoke-fail"
     suite_failed = test_res == "fail"
 
@@ -528,7 +564,15 @@ def eval_post_build(
         all_lenses_clean and (len(lens_plan) < 2 or merged_res == "clean")
     )
 
-    # Row 10 & 11: post fix-review verify-pass recovery
+    # Row 10: Smoke or suite failed
+    if smoke_failed or suite_failed:
+        return res("fix-tests", f"06-test-log.md Result is '{test_res}'")
+
+    # Row 11: E1 or skip-review Smoke unpaid (before fix-review review re-entry so E1 never blocks on Smoke unpaid)
+    if smoke_unpaid:
+        return res("smoke", f"{'E1' if is_e1 else 'skip-review'} requires Smoke source: Smoke-Task")
+
+    # Row 12 & 13: post fix-review verify-pass recovery
     if last_stage == "fix-review" and last_verify == "verify-pass":
         if profile == "full" and (adv_res != "clean" or qual_res != "clean"):
             nxt = "adversarial" if adv_res != "clean" else "quality"
@@ -537,15 +581,8 @@ def eval_post_build(
             return res("code-review-phase", "fix-review passed verify; re-run code-review-phase")
         unpaid_lenses = [lid for lid, r in lens_results.items() if r != "clean"]
         if unpaid_lenses:
-            return res(f"lens-{unpaid_lenses[0]}", f"fix-review passed verify; re-run unpaid lenses: {', '.join(unpaid_lenses)}")
-
-    # Row 12: Smoke or suite failed
-    if smoke_failed or suite_failed:
-        return res("fix-tests", f"06-test-log.md Result is '{test_res}'")
-
-    # Row 13: E1 or skip-review Smoke unpaid
-    if smoke_unpaid:
-        return res("smoke", f"{'E1' if is_e1 else 'skip-review'} requires Smoke source: Smoke-Task")
+            nxt = "|".join(f"lens-{lid}" for lid in unpaid_lenses)
+            return res(nxt, f"fix-review passed verify; re-run unpaid lenses: {', '.join(unpaid_lenses)}")
 
     # Row 14: Review needs fix
     if "needs fix" in {adv_res, qual_res}:
@@ -553,7 +590,12 @@ def eval_post_build(
 
     # Row 15 & 16: Code review unpaid or review-stale
     if profile == "full" and (adv_res in {None, "pending"} or qual_res in {None, "pending"} or "review-stale" in stale):
-        nxt = "adversarial" if adv_res != "clean" or "review-stale" in stale else "quality"
+        if "review-stale" in stale and adv_res == "clean" and qual_res == "clean":
+            warnings.append("review-stale is active while 05-review-log.md is still marked clean; reset sections to pending")
+        if adv_res != "clean" or ("review-stale" in stale and qual_res == "clean" and last_stage != "adversarial"):
+            nxt = "adversarial"
+        else:
+            nxt = "quality"
         return res(nxt, "Profile full code review is unpaid or review-stale is active")
     if profile == "lite" and (not review_clean or "review-stale" in stale):
         return res("code-review-phase", "Profile lite code-review-phase is unpaid or review-stale is active")
@@ -566,7 +608,8 @@ def eval_post_build(
     if review_clean and lens_plan:
         unpaid = [lid for lid, r in lens_results.items() if r in {None, "pending"}]
         if unpaid:
-            return res(f"lens-{unpaid[0]}", f"Unpaid planned lenses: {', '.join(unpaid)}")
+            nxt = "|".join(f"lens-{lid}" for lid in unpaid)
+            return res(nxt, f"Unpaid planned lenses: {', '.join(unpaid)}")
 
     # Row 19: merge-findings
     if len(lens_plan) >= 2 and all_lenses_clean and merged_res in {None, "pending"}:
@@ -583,12 +626,9 @@ def eval_post_build(
 
     # Row 21 & 22: skip-review checks
     if profile == "skip-review":
-        escape_smoke = (has_note(fields, "smoke-pass") and has_provenance(fields, "smoke-pass-rerun"))
-        escape_alt = any(
-            has_note(fields, k) and has_provenance(fields, k)
-            for k in ("docs-only", "smoke-waive", "gate-c-test-override")
+        tests_success_skip = (last_verify == "verify-pass") and ("test-stale" not in stale) and (
+            (smoke_source == "smoke-task" and escape_smoke) or escape_waiver
         )
-        tests_success_skip = (last_verify == "verify-pass") and (smoke_source == "smoke-task") and (escape_smoke or escape_alt) and ("test-stale" not in stale)
         if tests_success_skip:
             if not lenses_clean:
                 return res("Decision N", "skip-review Tests success met but Lenses are not clean", ["lenses not clean"])

@@ -55,8 +55,8 @@ flowchart LR
 
 ## Pipeline order
 
-- **Mode `full`:** Step 0 → `ideation` → `gate-a` → `skim` → `analyze` → `grill` → `design` → Isolated API∥DB → `design-review` → optional `tdd-review` → `gate-b` (blocking) → `build` → Post-Build → `gate-c` → `merge` → `done`.
-- **Mode `simple`:** Step 0 → `ideation` → `design-phase` → `design-verify-phase` → optional `tdd-review` → `gate-b` (auto iff `API=DB=auth=no` explicit) → `build` → Post-Build → `gate-c` → `merge` → `done`.
+- **Mode `full`:** Step 0 → `ideation` (if ambiguous) → `gate-a` → `skim` → `analyze` → `grill` → `design` → Isolated API∥DB → `design-review` → optional `tdd-review` → `gate-b` (blocking) → `build` → Post-Build → `gate-c` → `merge` → `done`.
+- **Mode `simple`:** Step 0 → `ideation` (if ambiguous) → `design-phase` → `design-verify-phase` → optional `tdd-review` → `gate-b` (auto iff `auth=no` and `API`/`DB` ∈ {`no`, verified `tiny-contract-tweak`}) → `build` → Post-Build → `gate-c` → `merge` → `done`.
 
 ## Slug, cheap path, calibration
 

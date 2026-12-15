@@ -1,12 +1,23 @@
 # Tasks (TDD-ready)
 
-Each task: behavior, failing test name first, files allowed, done evidence.
-Give each acceptance case a stable ID, link the behavior or decision it proves, and specify a command or manual procedure with the expected outcome. Mark the cases required for the planned verification path. For cross-component changes, include at least one required case that exercises the assembled behavior through its real entry point.
+Build in **vertical slices** (one failing test at a public seam → minimal passing code → repeat), **never horizontal slices** (writing all tests in bulk before any implementation).
+
+- **Tracer bullet first:** Make Slice 1 prove one narrow path end-to-end through the real entry point.
+- **Public seams, not internals:** Anchor tests on agreed public interfaces (deep modules); if renaming an internal helper breaks a test, the test is coupled.
+- **Boundary-only mocks:** Mock only true system boundaries (external APIs, clock/time, randomness, external I/O); never mock internal collaborators.
+- **Independent expected values:** Use worked literal examples or specs—never compute expected values by mirroring production logic.
+- **Verify Red for the right reason:** Watch each test fail on the missing behavior before writing implementation; defer broader structural refactoring to review (`05-review-log.md`).
+
+## Vertical slices
+
+| Slice | Goal (1 behavior) | Public seam | External boundary mocks (if any) | Files allowed | Done evidence |
+|-------|-------------------|-------------|----------------------------------|---------------|---------------|
+| | | | | | |
 
 ## Planned tests
 
 <!-- ≥1 named case → planned tests present (Prefer tdd-review). Empty / N/A → not present. -->
 
-| Case | Failing test name | Behavior or decision | Acceptance check and expected outcome | Required for |
-|------|-------------------|----------------------|---------------------------------------|--------------|
-| | | | | |
+| Case | Slice | Failing test name | Public seam & expected Red failure | Worked literal outcome | Required for |
+|------|-------|-------------------|------------------------------------|------------------------|--------------|
+| | | | | | |

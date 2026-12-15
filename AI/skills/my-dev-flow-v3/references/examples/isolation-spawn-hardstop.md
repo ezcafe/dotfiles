@@ -38,11 +38,14 @@ Ideation example:
 ```text
 Grill example:
 1. Parent spawns my-dev-flow-v3-design (Expected Next: grill).
-2. Subagent writes frontier Q1–Q3 into 02b-grill.md (Result: needs-round) and stops with:
+2. Subagent resolves codebase facts, maps the Design Tree, writes frontier Q1–Q3 into
+   02b-grill.md (Result: needs-round), and stops with:
      Stop reason: hitl:grill-frontier
      Blocked / questions for user: <Q1–Q3 with ➡️ recommendations>
-3. Parent presents Q1–Q3 to the user. On answers, parent spawns a fresh grill subagent
-   to record the decisions and close 02b-grill.md (Result: frontier-empty).
+3. Parent presents Q1–Q3 to the user. On answers, parent records `**User reply:**` in
+   02b-grill.md and passes the verbatim reply when spawning a fresh grill subagent.
+4. The fresh subagent settles answered nodes, unlocks any newly unblocked child branches
+   (repeating Round 2+ if needed), or closes 02b-grill.md (Result: frontier-empty).
 ```
 
 ## Common mistakes to avoid
