@@ -1,6 +1,6 @@
 # Fix-tests
 
-Fix `smoke-fail` or `fail` findings from `06-test-log.md` before re-running `smoke` or `test-*` ([Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop)). Verify gate max 3 ([verify.md](../../my-dev-flow-v3/references/verify.md)).
+Fix `smoke-fail` or `fail` findings from `06-test-log.md` before re-running `smoke` or `test-*`. Verify gate max 3 ([verify.md](../../my-dev-flow-v3/references/verify.md)).
 
 ## Do
 

@@ -12,7 +12,7 @@
 | Routing to `design-review` / `design-verify-phase` when `03-design.md` is missing or `pending` | Run `design` (Mode `full`) or `design-phase` (Mode `simple`) first |
 | Pre-seeding `02b`/`03`/`04` stubs at Step 0 | Seed **only** `00-run.md`; stages create each artifact when they run |
 | Treating `02b-grill.md` `Result: skipped` as closing Grill | Grill closes only on `Result: frontier-empty` or `Notes: grill-skip` + provenance |
-| Auto-approving Gate B when `auth/PII/schema` is `yes` or any of `API`/`DB`/`auth` is `unknown` | Gate B auto requires `Mode: simple` AND explicit `API=DB=auth=no` (`Has UI` excluded) |
+| Auto-approving Gate B when `auth/PII/schema` is `yes` or any of `API`/`DB`/`auth` is `unknown` | Gate B auto is risk-gated (`simple` or `full`): requires `auth=no`, `API`/`DB` ≠ `unknown` (or `tiny-contract-tweak`), no backloop, and no breaking/destructive note (`Has UI` excluded) |
 | Subagent writing `Notes`, `Stale flags`, `Has` flags, `Status`, `Last stage`, `Next`, or verify stamps | Subagents return `candidate …` / `proposed Has` signals only; parent stamps `00-run.md` |
 | Running `gate-a`, `analyze`, `design`, or `design-phase` before ideation is paid | Ideation hard-gate applies to both Modes (`ideation-confirmed` + quote or `ideation-skip`) |
 | Clearing `design-backloop` on a pre-backloop Gate B settle | Require `Gate B settled after backloop: yes` (or post-backloop Run-log settle on legacy cards) |

@@ -9,4 +9,5 @@ Enforce shared `FIRST` guards in [SKILL.md](../SKILL.md).
 1. Read `00-run.md` (`Has`), `01-idea.md`, `02*` (if present), `03-design.md`, `04-tasks.md`.
 2. Write `03a-api-contract-review.md` when `Has API` ∈ {`yes`, `unknown`} and no `tiny-contract-tweak`; write `03a-db-design-review.md` when `Has DB` ∈ {`yes`, `unknown`} and no `tiny-contract-tweak`. Skip writing empty files when `Has=no` or `tiny-contract-tweak`.
 3. Write `03a-design-review-log.md`: `clean` only when zero Critical/Major findings, Grill bar met ([grill.md](../../my-dev-flow-v3/references/grill.md)), trust-boundary/authz owners are named for untrusted entry points (`Has API`/`DB`/`auth`=`yes`), and required API/DB files are `clean` (or `skipped`); else `needs update`.
-4. Return first line `Result: clean | needs update` + `03a*` paths written → **Hard stop**.
+4. If `04-tasks.md` `## Planned tests` has ≥1 named case, also review it against [assets/04a-tdd-test-review.md](../../my-dev-flow-v3/assets/04a-tdd-test-review.md) and write `04a-tdd-test-review.md` (`Result: clean | needs more tests`).
+5. Return first line `Result: clean | needs update` + `03a*` (and `04a*` if written) paths → **Hard stop**.

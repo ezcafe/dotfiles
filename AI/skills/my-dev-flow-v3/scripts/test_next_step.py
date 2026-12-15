@@ -649,6 +649,71 @@ class NextStepTests(unittest.TestCase):
         self.assertEqual(res_sec["next"], "finalize-lens-plan")
         self.assertIn("security", res_sec["reason"])
 
+    def test_tdd_review_maps_to_design_review_and_custom_header_skipped(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Notes="ideation-confirmed, grill-skip",
+                Provenance='ideation-confirmed — user: "Build it"; grill-skip — user: "Skip"',
+            ),
+        )
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
+        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\n| ID | Test name |\n|---|---|\n| | |\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+
+        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\n| ID | Test name |\n|---|---|\n| T1 | test_add |\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "tdd-review")
+        self.assertEqual(res["skill"], "my-dev-flow-v3-design-review")
+
+    def test_fix_review_with_merged_needs_fix_routes_to_merge_findings(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | yes | no",
+                    "Lens plan": "api, db",
+                    "Last stage": "fix-review",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-16T06:30:00+07:00",
+                    "Last verify settle-gen": "0",
+                }
+            ),
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** needs fix\n")
+        self.write("05-lens-api.md", "# Lens\n\n**Lens:** api\n**Result:** clean\n")
+        self.write("05-lens-db.md", "# Lens\n\n**Lens:** db\n**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "merge-findings")
+
+    def test_stale_updated_timestamp_on_test_log_blocks_success(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "build",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-16T07:00:00+07:00",
+                    "Last verify settle-gen": "0",
+                }
+            ),
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
+        self.write(
+            "06-test-log.md",
+            "# Test\n\n**Result:** success\n**Test path last run:** lite\n**Updated:** 2026-12-16T06:50:00+07:00\n",
+        )
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "test-lite")
+        self.assertTrue(any("Updated is older than Last verify-pass at" in e for e in res["validation_errors"]))
+
+    def test_load_prompt_block_emits_compact_handoff(self):
+        self.write("00-run.md", self.base_card())
+        block = next_step.load_prompt_block(self.run_dir, "ideation")
+        self.assertIsNotNone(block)
+        self.assertIn("Skill: my-dev-flow-v3-design", block or "")
+        self.assertIn("Rules:", block or "")
+
 
 if __name__ == "__main__":
     unittest.main()

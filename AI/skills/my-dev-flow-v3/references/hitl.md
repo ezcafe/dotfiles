@@ -30,11 +30,11 @@ Never interrupt for routine defaults, reversible internal choices, `04a` TDD rev
 1. Print [startup line](models.md#startup-line).
 2. Require `Mode`, `Review profile`, `Gate B settle gen`, `Has` flags on `00-run.md`.
 3. Follow [SKILL.md — Turn loop](../SKILL.md#turn-loop) and apply parent-only writes only after user reply or verification.
-4. Open next skill's stage file(s) from [Stage map](../SKILL.md#stage-map-and-files) or hard-stop `skill-boundary:<id>`.
+4. Open next skill's stage file(s) from [Stage map](routing.md#stage-map) or hard-stop `skill-boundary:<id>`.
 
 ## Notes and Provenance pairs
 
-Never invent quotes; use canonical `kebab-case` tokens in `Notes`. Every consent/waiver/escape Note requires a matching `Provenance` entry:
+Never invent quotes; use canonical `kebab-case` tokens via `card-ops.py note` (or `card-ops.py gate-c`). Every consent/waiver/escape Note requires a matching `Provenance` entry:
 
 | Token / Approval | Provenance key | Required proof |
 |------------------|----------------|----------------|

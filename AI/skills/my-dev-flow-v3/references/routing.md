@@ -1,6 +1,6 @@
 # Routing fallback (when `python3` is unavailable)
 
-Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate --compact`. Use these tables (first match wins) only if `python3` cannot run.
+Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate --compact --prompt`. Use these tables (first match wins) only if `python3` cannot run.
 
 ## Phase selector
 
@@ -71,13 +71,13 @@ Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug
 | 10 | Smoke or suite failed (not post-`fix-tests` `verify-pass`) | `fix-tests` |
 | 11 | E1 or `skip-review` + Smoke unpaid | `smoke` |
 | 12 | `Last stage: fix-review` + `verify-pass` + `Adv`/`Quality`/`code-review-phase` unpaid | First unpaid (`adversarial`, `quality`, `code-review-phase`) |
-| 13 | `Last stage: fix-review` + `verify-pass` + `merged-lenses`/`plan-1-lens` | Re-run unpaid `lens-*` (then `merge-findings` if 2+) |
+| 13 | `Last stage: fix-review` + `verify-pass` + `merged-lenses`/`plan-1-lens` | Re-run unpaid `lens-*` (then `merge-findings` if `## Merged` ≠ `clean`) |
 | 14 | Any review section = `needs fix` | `fix-review` |
 | 15 | Profile `full` + (`Adv`/`Quality` missing/`pending`, or `review-stale` active) | `adversarial` if `Adv` ≠ `clean`, else `quality` *(reset `clean` sections first on `review-stale`)* |
 | 16 | Profile `lite` + (`code-review-phase` missing/`pending`, or `review-stale` active) | `code-review-phase` |
 | 17 | Review clean + any planned lens or `## Merged` = `needs fix` | `fix-review` |
 | 18 | Review clean + `Lens plan` ≠ `none` + unpaid `05-lens-*.md` | Unpaid `lens-*` (parallel if 2+) |
-| 19 | `Lens plan` 2+ + all lenses `clean` + `## Merged` missing/`pending` | `merge-findings` |
+| 19 | `Lens plan` 2+ + all lenses `clean` + `## Merged` missing/`pending` | `merge-findings` *(skipped when `card-ops.py finish --sync-merged` already stamped `## Merged: clean`)* |
 | 20 | `test-stale` active | `skip-review` → `smoke`; else `test-full` / `test-lite` |
 | 21 | Legal `skip-review` + Tests success (Gate C bar) | Lenses clean + `merge` approved → `merge`; else if Lenses clean → `gate-c`; else **Decision N** |
 | 22 | Legal `skip-review` + `Smoke-Task` + missing escape pair/stale clear | **Decision N** ([verify.md](verify.md#skip-review-ordered-recovery)) |
@@ -96,3 +96,34 @@ Never set `design-stale` on `simple` — upgrade first:
 5. Reset `Last Verify: pending`, `Last verify-pass at: none`, `Last verify settle-gen: none`, `Verify attempts: 0`.
 6. Keep `review-stale` / `test-stale` (except step 1).
 7. Clear `design-stale` only after Mode-full `design` writes `03-design.md` `Result: done`.
+
+## Stage map
+
+Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
+
+| Next | Skill | Read → Write |
+|------|-------|--------------|
+| `ideation` | `my-dev-flow-v3-design` | Draft → `01-idea.md` |
+| `gate-a` | `my-dev-flow-v3-design` | `01` → `01a-gate-a.md` |
+| `skim` | `my-dev-flow-v3-design` | `01`+`01a` → `02-skim.md` |
+| `analyze` | `my-dev-flow-v3-design` | `01`+`02-skim` → `02-analysis.md` |
+| `grill` | `my-dev-flow-v3-design` | `02-analysis` → `02b-grill.md` |
+| `design` | `my-dev-flow-v3-design` | `02`+`02b` → `03`+`04` |
+| `design-phase` | `my-dev-flow-v3-design` | `01` → `02`+`02b`+`03`+`04` |
+| `design-update` | `my-dev-flow-v3-design` | `03`+`03a*` → `03` (+`04`) |
+| `api-contract-review` / `db-design-review` / `api\|db` | `my-dev-flow-v3-design-review` (×2 if `api\|db`) | `03` → `03a-api*` / `03a-db*` |
+| `design-review` | `my-dev-flow-v3-design-review` | `03`+`03a*`+`04` → `03a-design-review-log.md` (+`04a`) |
+| `design-verify-phase` | `my-dev-flow-v3-design-review` | `03`+`04` → `03a-design-review-log.md` (+Isolated +`04a`) |
+| `tdd-review` *(fallback)* | `my-dev-flow-v3-design-review` | `04` → `04a-tdd-test-review.md` |
+| `gate-b` | `parent-inline` | Card+`03a*` → settle token |
+| `build` | `my-dev-flow-v3-code` | `03`+`04` → code+`06` Smoke |
+| `finalize-lens-plan` | `parent-inline` | `Has` → `Lens plan` |
+| `smoke` | `my-dev-flow-v3-test` | `06` → `Smoke source: Smoke-Task` |
+| `adversarial` / `quality` / `code-review-phase` | `my-dev-flow-v3-review` | Draft+`05` → `05-review-log.md` |
+| `lens-*` | `my-dev-flow-v3-review` | Draft+`03` → `05-lens-<id>.md` |
+| `merge-findings` *(only if `## Merged` unpaid)* | `my-dev-flow-v3-review` | `05-lens-*` → `05-review-log.md` `## Merged` |
+| `fix-review` | `my-dev-flow-v3-review` | Findings → code+verify |
+| `test-full` / `test-lite` | `my-dev-flow-v3-test` | `04`+`06` → `06-test-log.md` |
+| `fix-tests` | `my-dev-flow-v3-code` | `06` findings → code+verify |
+| `gate-c` | `parent-inline` | `06`+lenses → approved actions |
+| `merge` | `my-dev-flow-v3-merge` | `Gate C approved` → git/PR/merge |

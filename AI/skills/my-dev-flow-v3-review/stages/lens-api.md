@@ -1,6 +1,6 @@
 # lens-api — API
 
-Follow [lenses-overview.md](lenses-overview.md). Read `{api-and-interface-design}/SKILL.md` (+ `reference.md` if needed), `03-design.md` contracts, and draft route/handler/validator/schema files.
+Follow [lenses-overview.md](lenses-overview.md). Read `{api-and-interface-design}/SKILL.md` *(if installed; `+ reference.md`)*, `03-design.md` contracts, and draft route/handler/validator/schema files.
 
 Check:
 - Typed input/output; create-input vs full entity

@@ -204,6 +204,79 @@ class CardOpsTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
 
+    def test_finish_sync_merged_scope_lens_plan_gate_c_and_clear_design(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-ops",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,yes,no",
+            "--ideation-confirmed",
+            "Build API and DB endpoints",
+        ])
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "full"])
+        self.run_cmd(["stale", str(self.run_dir), "--clear-design"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Stale flags"), "none")
+
+        self.run_cmd(["scope", str(self.run_dir), "--owned", "src/a.py,src/b.py", "--baseline", "abc123 (dirty:0)"])
+        self.run_cmd(["lens-plan", str(self.run_dir), "--auto"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Owned files"), "src/a.py,src/b.py")
+        self.assertEqual(card_ops.get_field(lines, "Lens plan"), "api, db")
+
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** pending\n",
+            encoding="utf-8",
+        )
+        (self.run_dir / "05-lens-api.md").write_text("# Lens\n\n**Lens:** api\n**Result:** clean\n", encoding="utf-8")
+        (self.run_dir / "05-lens-db.md").write_text("# Lens\n\n**Lens:** db\n**Result:** clean\n", encoding="utf-8")
+        out_fin = self.run_cmd(["finish", str(self.run_dir), "--stage", "lens-db", "--sync-merged", "--log", "lenses clean"])
+        self.assertEqual(out_fin["merged"], "clean")
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Merged"), "clean")
+
+        self.run_cmd(["gate-c", str(self.run_dir), "--actions", "commit,push,pr,merge", "--quote", "Yes commit push PR and merge now"])
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "merge", "--status", "done", "--log", "merged PR"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Status"), "done")
+
+    def test_backloop_clear_and_verify_resets_merged_after_fix_review(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-bl",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Fix bug in helper",
+        ])
+        self.run_cmd(["backloop", str(self.run_dir)])
+        with self.assertRaises(SystemExit):
+            self.run_cmd(["backloop-clear", str(self.run_dir)])
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "blocking", "--quote", "Yes proceed with updated design"])
+        self.run_cmd(["backloop-clear", str(self.run_dir)])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Stale flags"), "none")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settled after backloop"), "N/A")
+
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** needs fix\n",
+            encoding="utf-8",
+        )
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "fix-review", "--log", "fixed"])
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass"])
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Merged"), "pending")
+
 
 if __name__ == "__main__":
     unittest.main()

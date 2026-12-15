@@ -7,4 +7,4 @@
 3. Never force-push, never invent approval, and never write `Status` directly.
 4. Return `Result: success` + `candidate Status: done` (if `merge` ran), `Result: success` + `candidate Status: paused` (if PR/partial without `merge`), or `Result: aborted`.
 
-**After:** Parent stamps `Status` ([After-subagent checklist](../../my-dev-flow-v3/SKILL.md#after-subagent-checklist)). Never re-run `merge` after `Last stage: merge` + `Result: success` or `Status: done`.
+**After:** Return `Result`, `candidate Status`, and `Skipped / Risks` → **Hard stop**; parent stamps `Status` via `card-ops.py finish`. Never re-run `merge` after `Last stage: merge` + `Result: success` or `Status: done`.

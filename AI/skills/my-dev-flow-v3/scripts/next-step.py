@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import pathlib
 import re
@@ -25,7 +26,7 @@ SKILL_MAP = {
     "api|db": "my-dev-flow-v3-design-review",
     "design-review": "my-dev-flow-v3-design-review",
     "design-verify-phase": "my-dev-flow-v3-design-review",
-    "tdd-review": "my-dev-flow-v3-code",
+    "tdd-review": "my-dev-flow-v3-design-review",
     "build": "my-dev-flow-v3-code",
     "fix-tests": "my-dev-flow-v3-code",
     "adversarial": "my-dev-flow-v3-review",
@@ -124,11 +125,15 @@ def has_planned_tests(path: pathlib.Path) -> bool:
     m = re.search(r"^##\s+Planned tests\b.*?(?=^##\s|\Z)", text, re.M | re.S | re.I)
     if not m:
         return False
-    for raw in m.group(0).splitlines()[1:]:
+    lines = m.group(0).splitlines()[1:]
+    for idx, raw in enumerate(lines):
         line = raw.strip()
-        if not line or line.startswith("<!--") or line.startswith("| Case") or re.match(r"^\|[-|\s]+\|$", line):
+        if not line or line.startswith("<!--") or re.match(r"^\|[-:\s|]+\|$", line):
             continue
         if line.startswith("|"):
+            nxt = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+            if re.match(r"^\|[-:\s|]+\|$", nxt):
+                continue
             cells = [c.strip() for c in line.strip("|").split("|")]
             if any(c and c.lower() not in {"n/a", "none", "-"} for c in cells):
                 return True
@@ -137,6 +142,29 @@ def has_planned_tests(path: pathlib.Path) -> bool:
             if body and body.lower() not in {"n/a", "none", "-"}:
                 return True
     return False
+
+
+def parse_iso_dt(raw: str | None) -> dt.datetime | None:
+    if not raw or raw.strip().lower() in {"none", "pending", "n/a"}:
+        return None
+    val = raw.strip()
+    if val.endswith("Z"):
+        val = val[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(val)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.datetime.now().astimezone().tzinfo)
+    return parsed
+
+
+def is_test_log_before_verify(test_log: pathlib.Path, fields: dict[str, str]) -> bool:
+    verify_dt = parse_iso_dt(fields.get("last verify-pass at"))
+    updated_dt = parse_iso_dt(field_in_file(test_log, "Updated"))
+    if verify_dt is None or updated_dt is None:
+        return False
+    return updated_dt < verify_dt
 
 
 def parse_tokens(raw: str) -> set[str]:
@@ -316,6 +344,13 @@ def validate_invariants(
             errors.append("test-stale is active while 06-test-log.md Result is still 'success'")
         if (field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task":
             errors.append("test-stale is active while 06-test-log.md Smoke source is still 'Smoke-Task'")
+    else:
+        test_log = run_dir / "06-test-log.md"
+        if is_test_log_before_verify(test_log, fields) and (
+            first_result(test_log) == "success"
+            or (field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task"
+        ):
+            errors.append("06-test-log.md Updated is older than Last verify-pass at; mark test-stale and re-run")
 
     return errors
 
@@ -753,6 +788,8 @@ def eval_post_build(
         if unpaid_lenses:
             nxt = "|".join(f"lens-{lid}" for lid in unpaid_lenses)
             return res(nxt, f"fix-review passed verify; re-run unpaid lenses: {', '.join(unpaid_lenses)}")
+        if len(lens_plan) >= 2 and merged_res != "clean":
+            return res("merge-findings", "fix-review passed verify; re-run merge-findings for ## Merged")
 
     # Row 14: Review needs fix
     if "needs fix" in {adv_res, qual_res}:
@@ -827,6 +864,7 @@ def eval_post_build(
         and test_path_run == profile
         and "review-stale" not in stale
         and "test-stale" not in stale
+        and not is_test_log_before_verify(test_log, fields)
     )
     if profile in {"lite", "full"} and review_clean and lenses_clean and not tests_success_std:
         return res("test-full" if profile == "full" else "test-lite", f"Tests for profile '{profile}' have not succeeded")
@@ -862,6 +900,19 @@ def format_compact(result: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def load_prompt_block(run_dir: pathlib.Path, nxt: str) -> str | None:
+    import importlib.util
+
+    card_ops_path = pathlib.Path(__file__).with_name("card-ops.py")
+    spec = importlib.util.spec_from_file_location("_card_ops_prompt", card_ops_path)
+    if not spec or not spec.loader:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = mod.cmd_prompt(argparse.Namespace(run_dir=run_dir, next=nxt))
+    return mod.format_compact(out)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=pathlib.Path, help="Path to .my-docs/workflow/<slug>")
@@ -875,11 +926,23 @@ def main() -> int:
         action="store_true",
         help="Print a single-line summary instead of JSON",
     )
+    parser.add_argument(
+        "--prompt",
+        action="store_true",
+        help="Also emit the subagent handoff snapshot when Next maps to a subflow skill",
+    )
     args = parser.parse_args()
     result = evaluate(args.run_dir)
+    prompt_text: str | None = None
+    if args.prompt and result.get("skill") not in {None, "none", "parent-inline"}:
+        prompt_text = load_prompt_block(args.run_dir, result["next"])
     if args.compact:
         print(format_compact(result))
+        if prompt_text:
+            print(prompt_text)
     else:
+        if prompt_text:
+            result["prompt"] = prompt_text
         print(json.dumps(result, separators=(",", ":")))
     if args.validate and result.get("validation_errors"):
         return 1

@@ -1,6 +1,6 @@
 # lens-security — Security
 
-Follow [lenses-overview.md](lenses-overview.md). Auto-required when `Has auth/PII/schema` ∈ {`yes`, `unknown`}. Read `{security-and-hardening}/SKILL.md` (OWASP Top 10); run `{review-security}/SKILL.md` on branch changes when available, else review directly.
+Follow [lenses-overview.md](lenses-overview.md). Auto-required when `Has auth/PII/schema` ∈ {`yes`, `unknown`}. Read `{security-and-hardening}/SKILL.md` *(if installed)* for OWASP Top 10; run `{review-security}/SKILL.md` on branch changes when available, else review directly.
 
 ## 1. Changed-surface coverage ledger
 

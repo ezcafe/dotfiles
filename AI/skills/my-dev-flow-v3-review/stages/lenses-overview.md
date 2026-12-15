@@ -8,7 +8,7 @@
 
 ## After (parent)
 
-- **2+ lenses (parallel):** wait until `Pending parallel: none`. Any `needs fix` → `fix-review` (`merged-lenses`); all `clean` + `## Merged` unpaid → `merge-findings`.
-- **1 lens:** parent copies Result into `05-review-log.md` `## Merged`; if `needs fix` → `fix-review` (`plan-1-lens`).
+- **2+ lenses (parallel):** wait until `Pending parallel: none`. Any `needs fix` → `fix-review` (`merged-lenses`); all `clean` → parent runs `card-ops.py finish --sync-merged` (auto-stamps `## Merged: clean`), skipping `merge-findings` unless `## Merged` stays `pending`.
+- **1 lens:** parent runs `card-ops.py finish --sync-merged` (copies Result into `## Merged`); if `needs fix` → `fix-review` (`plan-1-lens`).
 
 **Lenses (`stages/lens-<id>.md`):** `lens-api`, `lens-db`, `lens-security`, `lens-perf`, `lens-memory`.

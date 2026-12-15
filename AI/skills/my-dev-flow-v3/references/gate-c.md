@@ -15,5 +15,5 @@ Waivers require user-quote provenance ([hitl.md](hitl.md#notes-and-provenance-pa
 
 1. Confirm **Tests success** + **Lenses clean**.
 2. Check [acceptance evidence](verify.md#acceptance-evidence) before recording approval and before `merge`; if stale, set `test-stale` (`card-ops.py stale --test`) and re-route.
-3. Record exact approved actions in `Gate C approved` + `Provenance: gate-c-approved` (`user: "<≥12 chars>"`).
+3. Record exact approved actions via `python3 -B {skill}/scripts/card-ops.py gate-c .my-docs/workflow/<slug> --actions <csv> --quote "<≥12 chars>"`.
 4. Never route to `merge` unless `merge` is in `Gate C approved`.

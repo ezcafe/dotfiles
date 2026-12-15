@@ -25,7 +25,7 @@ Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/<slug> [-
 
 ## Lens plan & `finalize-lens-plan`
 
-Default `none`. Parent adds required lenses inline **before Smoke and before Adv/Code review**:
+Default `none`. Parent runs `python3 -B {skill}/scripts/card-ops.py lens-plan .my-docs/workflow/<slug> --auto` (plus `--add perf,memory` if needed) **before Smoke and before Adv/Code review**:
 - `api` / `db`: when `Has API` / `Has DB` ∈ {`yes`, `unknown`} (unless `tiny-contract-tweak`).
 - `security`: when `Has auth/PII/schema` ∈ {`yes`, `unknown`}.
 - Optional: `perf`, `memory`.

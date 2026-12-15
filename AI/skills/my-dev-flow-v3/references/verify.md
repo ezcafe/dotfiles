@@ -34,7 +34,7 @@ Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` nev
 Run `python3 -B {skill}/scripts/card-ops.py stale <run_dir> [--review] [--test]` (or manual):
 - **Apply `review-stale` (not `skip-review`):** add flag, reset `05-review-log.md` (`Overall Result`, `## Adversarial`, `## Quality`, `## Merged`) and `05-lens-*.md` → `pending`.
 - **Apply `test-stale`:** add flag, reset `06-test-log.md` `Result` and `Smoke source` → `pending`.
-- **Clear (`lite`/`full`):** `review-stale` clears when review finishes **after** rebuild `Last verify-pass at` + Review clean; `test-stale` clears when evidence is current, `06` `Updated` is **after** rebuild `Last verify-pass at`, `Result: success`, and `Test path last run` matches profile.
+- **Clear (`lite`/`full`):** `review-stale` clears via `card-ops.py stale --clear-review` (or `finish --clear-review-stale`) once review finishes **after** rebuild `Last verify-pass at` + Review clean; `test-stale` clears via `stale --clear-test` when evidence is current, `06` `Updated` is **after** rebuild `Last verify-pass at`, `Result: success`, and `Test path last run` matches profile.
 - **Clear (`skip-review`):** `review-stale` is N/A; `test-stale` clears on fresh `Smoke-Task` **after** rebuild `Last verify-pass at` + updated escape pair.
 
 ## Build Gate B check

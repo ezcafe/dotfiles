@@ -1,8 +1,8 @@
 ---
 name: my-dev-flow-v3-test
 description: >-
-  Runs independent smoke (E1 and skip-review), test-full, and test-lite before
-  Gate C. Use for my-dev-flow-v3-test or post-review verification.
+  Runs independent smoke, test-full, and test-lite before Gate C. Use for
+  my-dev-flow-v3-test.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
   version: "3.1"
@@ -11,8 +11,7 @@ metadata:
 
 # my-dev-flow-v3-test
 
-**Orchestrator:** [my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md#turn-loop) · [Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).
-**Isolation:** Runs in a fresh subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)); continue unpaid stages in this skill until Hard stop (`fix-tests` belongs to `my-dev-flow-v3-code`); never write parent-only fields on `00-run.md`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop (`fix-tests` belongs to `my-dev-flow-v3-code`); never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Shared prerequisites (`test-full` / `test-lite`)
 

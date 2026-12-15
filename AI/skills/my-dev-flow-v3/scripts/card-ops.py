@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import pathlib
 import re
+import subprocess
 import sys
 from typing import Iterable
 
@@ -166,6 +167,51 @@ def reset_field_in_file(path: pathlib.Path, label: str, target: str) -> bool:
         path.write_text(new_text, encoding="utf-8")
         return True
     return False
+
+
+def set_section_result(path: pathlib.Path, heading: str, target: str, *, only_if: set[str] | None = None) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8")
+    sec_pat = re.compile(rf"(^##\s+{re.escape(heading)}\b.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
+    m = sec_pat.search(text)
+    if not m:
+        if only_if is not None:
+            return False
+        new_text = text.rstrip() + f"\n\n## {heading}\n\n**Result:** {target}\n"
+        path.write_text(new_text, encoding="utf-8")
+        return True
+    block = m.group(1)
+    changed = False
+
+    def repl(rm: re.Match[str]) -> str:
+        nonlocal changed
+        cur = rm.group(2).strip().lower()
+        if only_if is not None and cur not in only_if:
+            return rm.group(0)
+        if cur != target:
+            changed = True
+            return f"{rm.group(1)}{target}"
+        return rm.group(0)
+
+    new_block, count = re.subn(r"^(\*\*Result:\*\*\s*)(.+)$", repl, block, count=1, flags=re.M | re.I)
+    if count == 0 and only_if is None:
+        new_block = block.rstrip() + f"\n\n**Result:** {target}\n"
+        changed = True
+    if changed:
+        new_text = text[: m.start(1)] + new_block + text[m.end(1) :]
+        path.write_text(new_text, encoding="utf-8")
+    return changed
+
+
+def read_first_result(path: pathlib.Path) -> str | None:
+    if not path.is_file():
+        return None
+    m = re.search(r"^\*\*Result:\*\*\s*(.+)$", path.read_text(encoding="utf-8"), re.M | re.I)
+    if not m:
+        return None
+    val = re.sub(r"<!--.*?-->", "", m.group(1)).strip().strip("`").lower()
+    return "pending" if "|" in val else val
 
 
 def cmd_seed(args: argparse.Namespace) -> dict:
@@ -359,6 +405,8 @@ def cmd_stale(args: argparse.Namespace) -> dict:
         test_log = args.run_dir / "06-test-log.md"
         reset_result_in_file(test_log, "pending")
         reset_field_in_file(test_log, "Smoke source", "pending")
+    if args.clear_design:
+        rm_flags.append("design-stale")
     if args.clear_review:
         rm_flags.append("review-stale")
     if args.clear_test:
@@ -379,6 +427,8 @@ def cmd_verify(args: argparse.Namespace) -> dict:
         lines = set_field(lines, "Last verify-pass at", ts, section="## Gates & Verify")
         lines = set_field(lines, "Last verify settle-gen", str(gen), section="## Gates & Verify")
         lines = append_run_log(lines, f"verify-pass · settle-gen:{gen}")
+        if (get_field(lines, "Last stage") or "").strip().lower() == "fix-review":
+            set_section_result(args.run_dir / "05-review-log.md", "Merged", "pending", only_if={"needs fix"})
     else:
         attempts = int(get_field(lines, "Verify attempts") or "0") + 1
         lines = set_field(lines, "Verify attempts", str(attempts), section="## Gates & Verify")
@@ -459,7 +509,7 @@ STAGE_SKILL = {
     "api|db": "my-dev-flow-v3-design-review",
     "design-review": "my-dev-flow-v3-design-review",
     "design-verify-phase": "my-dev-flow-v3-design-review",
-    "tdd-review": "my-dev-flow-v3-code",
+    "tdd-review": "my-dev-flow-v3-design-review",
     "build": "my-dev-flow-v3-code",
     "fix-tests": "my-dev-flow-v3-code",
     "adversarial": "my-dev-flow-v3-review",
@@ -526,6 +576,171 @@ def cmd_prompt(args: argparse.Namespace) -> dict:
     }
 
 
+def cmd_scope(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    if args.owned:
+        lines = set_field(lines, "Owned files", args.owned, section="## Runtime")
+    baseline = args.baseline
+    if args.git_baseline:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
+        st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=False)
+        sha = head.stdout.strip() or "no-git"
+        dirty = len([l for l in st.stdout.splitlines() if l.strip()])
+        baseline = f"{sha} (dirty:{dirty})"
+    if baseline:
+        lines = set_field(lines, "Pre-dispatch baseline", baseline, section="## Runtime")
+    write_lines(card, lines)
+    return {"ok": True, "action": "scope", "owned": args.owned or "unchanged", "baseline": baseline or "unchanged"}
+
+
+def cmd_lens_plan(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    has = parse_has_line(lines)
+    notes = (get_field(lines, "Notes") or "").lower()
+    prov = (get_field(lines, "Provenance") or "").lower()
+    tiny = "tiny-contract-tweak" in notes and "tiny-contract-tweak" in prov
+    plan: list[str] = []
+    if args.auto:
+        if not tiny:
+            if has["api"] in {"yes", "unknown"}:
+                plan.append("api")
+            if has["db"] in {"yes", "unknown"}:
+                plan.append("db")
+        if has["auth"] in {"yes", "unknown"}:
+            plan.append("security")
+    if args.set:
+        plan.extend(parse_csv_tokens(args.set))
+    if args.add:
+        plan.extend(parse_csv_tokens(args.add))
+    val = join_csv_tokens(plan)
+    lines = set_field(lines, "Lens plan", val, section="## Gates & Verify")
+    lines = set_field(lines, "Last stage", "finalize-lens-plan", section="## Core")
+    lines = append_run_log(lines, f"finalize-lens-plan · {val}")
+    write_lines(card, lines)
+    return {"ok": True, "action": "lens-plan", "lens_plan": val}
+
+
+def cmd_gate_c(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    actions = [t.lower() for t in parse_csv_tokens(args.actions)]
+    valid_actions = {"commit", "push", "pr", "merge"}
+    if not actions or any(a not in valid_actions for a in actions):
+        raise SystemExit("--actions must list one or more of: commit,push,pr,merge")
+    if not args.quote or len(args.quote.strip()) < 12:
+        raise SystemExit("Gate C requires --quote with at least 12 characters")
+    val = join_csv_tokens(actions)
+    lines = set_field(lines, "Gate C approved", val, section="## Gates & Verify")
+    lines = add_provenance(lines, "gate-c-approved", f'user: "{args.quote.strip()}"')
+    lines = set_field(lines, "Last stage", "gate-c", section="## Core")
+    lines = append_run_log(lines, f"Gate C approved · {val}")
+    write_lines(card, lines)
+    return {"ok": True, "action": "gate-c", "approved": val}
+
+
+def cmd_note(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    if args.remove:
+        lines = remove_notes_matching(lines, args.remove)
+    if args.token:
+        tok = args.token.strip()
+        prov_key = "smoke-pass-rerun" if tok == "smoke-pass" else tok
+        if args.quote:
+            if len(args.quote.strip()) < 12:
+                raise SystemExit("--quote requires at least 12 characters")
+            detail = f'user: "{args.quote.strip()}"'
+        elif args.evidence:
+            detail = f"evidence: {args.evidence.strip()}"
+        else:
+            raise SystemExit("--token requires --quote or --evidence")
+        note_entry = f"{tok} — {args.evidence.strip()}" if tok == "tiny-contract-tweak" and args.evidence else tok
+        lines = add_note_token(lines, note_entry)
+        lines = add_provenance(lines, prov_key, detail)
+    write_lines(card, lines)
+    return {"ok": True, "action": "note", "token": args.token or "none"}
+
+
+def cmd_backloop_clear(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    settled = (get_field(lines, "Gate B settled after backloop") or "").strip().lower()
+    if settled != "yes":
+        raise SystemExit("Cannot clear design-backloop before Gate B settled after backloop is 'yes'")
+    lines = update_stale_flags(lines, remove=["design-backloop"])
+    lines = set_field(lines, "Gate B settled after backloop", "N/A", section="## Runtime")
+    lines = append_run_log(lines, "design-backloop cleared")
+    write_lines(card, lines)
+    return {"ok": True, "action": "backloop-clear"}
+
+
+def sync_merged_from_lenses(run_dir: pathlib.Path, lines: list[str]) -> str | None:
+    plan = [t.lower() for t in parse_csv_tokens(get_field(lines, "Lens plan"))]
+    if not plan:
+        return None
+    pending_parallel = parse_csv_tokens(get_field(lines, "Pending parallel"))
+    if pending_parallel:
+        return None
+    results = [read_first_result(run_dir / f"05-lens-{lid}.md") for lid in plan]
+    review_log = run_dir / "05-review-log.md"
+    if not review_log.is_file():
+        return None
+    if len(plan) == 1 and results[0] in {"clean", "needs fix"}:
+        set_section_result(review_log, "Merged", results[0])
+        return results[0]
+    if len(plan) >= 2 and all(r == "clean" for r in results):
+        set_section_result(review_log, "Merged", "clean")
+        return "clean"
+    return None
+
+
+def update_author_families(lines: list[str], design_fam: str | None, code_fam: str | None) -> list[str]:
+    cur = get_field(lines, "Author families") or "Design: none | Code: none"
+    m_d = re.search(r"Design:\s*([^|]+)", cur, re.I)
+    m_c = re.search(r"Code:\s*(.+)$", cur, re.I)
+    d_val = (design_fam or (m_d.group(1).strip() if m_d else "none")).strip()
+    c_val = (code_fam or (m_c.group(1).strip() if m_c else "none")).strip()
+    return set_field(lines, "Author families", f"Design: {d_val} | Code: {c_val}", section="## Runtime")
+
+
+def cmd_finish(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    stage = args.stage.strip()
+    lines = set_field(lines, "Last stage", stage, section="## Core")
+    if args.next:
+        lines = set_field(lines, "Next", args.next, section="## Core")
+    if args.status:
+        if args.status == "done":
+            gate_c = [t.lower() for t in parse_csv_tokens(get_field(lines, "Gate C approved"))]
+            prov = (get_field(lines, "Provenance") or "").lower()
+            if stage != "merge" or "merge" not in gate_c or "gate-c-approved" not in prov:
+                raise SystemExit("Status 'done' requires stage=merge and Gate C approved containing merge + provenance")
+        lines = set_field(lines, "Status", args.status, section="## Core")
+    if args.author_design or args.author_code:
+        lines = update_author_families(lines, args.author_design, args.author_code)
+    if args.parallel_done:
+        cur = parse_csv_tokens(get_field(lines, "Pending parallel"))
+        done_set = {t.lower() for t in parse_csv_tokens(args.parallel_done)}
+        lines = set_field(lines, "Pending parallel", join_csv_tokens([t for t in cur if t.lower() not in done_set]), section="## Runtime")
+    rm_flags: list[str] = []
+    if args.clear_design_stale:
+        rm_flags.append("design-stale")
+    if args.clear_review_stale:
+        rm_flags.append("review-stale")
+    if args.clear_test_stale:
+        rm_flags.append("test-stale")
+    if rm_flags:
+        lines = update_stale_flags(lines, remove=rm_flags)
+    if args.round_bump:
+        rnd = int(get_field(lines, "Round") or "0") + 1
+        lines = set_field(lines, "Round", str(rnd), section="## Runtime")
+    merged_synced = sync_merged_from_lenses(args.run_dir, lines) if (args.sync_merged or stage.startswith("lens-")) else None
+    log_msg = args.log or f"{stage} · done"
+    lines = append_run_log(lines, log_msg)
+    write_lines(card, lines)
+    out = {"ok": True, "action": "finish", "stage": stage}
+    if merged_synced:
+        out["merged"] = merged_synced
+    return out
+
+
 def format_compact(out: dict) -> str:
     """Return a single-line (or compact block for prompt) summary of a card-ops command."""
     if out.get("action") == "prompt":
@@ -538,6 +753,9 @@ def format_compact(out: dict) -> str:
         extras = [f"{k}={s[k]}" for k in ("stale", "notes", "lens_plan", "author_families", "owned_files", "baseline") if k in s]
         if extras:
             lines.append("Active: " + " | ".join(extras))
+        lines.append(
+            "Rules: ground external claims in primary docs; stay in this skill; do not open my-dev-flow-v3/SKILL.md or write parent-only 00-run.md fields; return Result, After signals, Stop reason, Skipped/Risks, Blocked."
+        )
         return "\n".join(lines)
     parts = [f"ok={out.get('action', 'done')}"]
     for k, v in out.items():
@@ -586,10 +804,11 @@ def build_parser() -> argparse.ArgumentParser:
     du.add_argument("run_dir", type=pathlib.Path)
     du.set_defaults(func=cmd_design_update_done)
 
-    st = sub.add_parser("stale", help="Set or clear review-stale / test-stale and reset 05*/06")
+    st = sub.add_parser("stale", help="Set or clear design-stale / review-stale / test-stale and reset 05*/06")
     st.add_argument("run_dir", type=pathlib.Path)
     st.add_argument("--review", action="store_true")
     st.add_argument("--test", action="store_true")
+    st.add_argument("--clear-design", action="store_true")
     st.add_argument("--clear-review", action="store_true")
     st.add_argument("--clear-test", action="store_true")
     st.set_defaults(func=cmd_stale)
@@ -616,6 +835,54 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("run_dir", type=pathlib.Path)
     pr.add_argument("--next", required=True, help="Expected Next stage id")
     pr.set_defaults(func=cmd_prompt)
+
+    sc = sub.add_parser("scope", help="Record Owned files and Pre-dispatch baseline")
+    sc.add_argument("run_dir", type=pathlib.Path)
+    sc.add_argument("--owned", default=None)
+    sc.add_argument("--baseline", default=None)
+    sc.add_argument("--git-baseline", action="store_true")
+    sc.set_defaults(func=cmd_scope)
+
+    lp = sub.add_parser("lens-plan", help="Set Lens plan (auto from Has flags or explicit)")
+    lp.add_argument("run_dir", type=pathlib.Path)
+    lp.add_argument("--auto", action="store_true")
+    lp.add_argument("--set", default=None)
+    lp.add_argument("--add", default=None)
+    lp.set_defaults(func=cmd_lens_plan)
+
+    gc = sub.add_parser("gate-c", help="Record Gate C approved actions and user quote provenance")
+    gc.add_argument("run_dir", type=pathlib.Path)
+    gc.add_argument("--actions", required=True, help="Comma-separated: commit,push,pr,merge")
+    gc.add_argument("--quote", required=True)
+    gc.set_defaults(func=cmd_gate_c)
+
+    nt = sub.add_parser("note", help="Add or remove canonical Notes + Provenance pair")
+    nt.add_argument("run_dir", type=pathlib.Path)
+    nt.add_argument("--token", default=None)
+    nt.add_argument("--quote", default=None)
+    nt.add_argument("--evidence", default=None)
+    nt.add_argument("--remove", default=None)
+    nt.set_defaults(func=cmd_note)
+
+    bc = sub.add_parser("backloop-clear", help="Clear design-backloop after Gate B settled after backloop=yes")
+    bc.add_argument("run_dir", type=pathlib.Path)
+    bc.set_defaults(func=cmd_backloop_clear)
+
+    fn = sub.add_parser("finish", help="Atomic post-subagent card update (stage, status, stale clear, merged sync, run log)")
+    fn.add_argument("run_dir", type=pathlib.Path)
+    fn.add_argument("--stage", required=True)
+    fn.add_argument("--next", default=None)
+    fn.add_argument("--status", choices=("running", "paused", "stopped", "done"), default=None)
+    fn.add_argument("--author-design", default=None)
+    fn.add_argument("--author-code", default=None)
+    fn.add_argument("--parallel-done", default=None)
+    fn.add_argument("--clear-design-stale", action="store_true")
+    fn.add_argument("--clear-review-stale", action="store_true")
+    fn.add_argument("--clear-test-stale", action="store_true")
+    fn.add_argument("--round-bump", action="store_true")
+    fn.add_argument("--sync-merged", action="store_true")
+    fn.add_argument("--log", default=None)
+    fn.set_defaults(func=cmd_finish)
 
     return p
 

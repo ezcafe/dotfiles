@@ -1,9 +1,8 @@
 ---
 name: my-dev-flow-v3-review
 description: >-
-  Runs adversarial, quality, code-review-phase, conditional lenses
-  (api/db/security/perf/memory), merge-findings, and fix-review after Build.
-  Use for my-dev-flow-v3-review or post-Build quality review.
+  Runs adversarial, quality, code-review-phase, conditional lenses,
+  merge-findings, and fix-review after Build. Use for my-dev-flow-v3-review.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
   version: "3.1"
@@ -14,8 +13,7 @@ metadata:
 
 Five-axis review (correctness, readability, architecture, security, performance), structural ambition (delete unnecessary complexity), and behavior-preserving cleanup.
 
-**Orchestrator:** [my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md#turn-loop) · [Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).
-**Isolation:** Runs in a fresh subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)); continue unpaid stages in this skill until Hard stop; never write parent-only fields on `00-run.md`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Gate checks (`adversarial`, `quality`, `code-review-phase`)
 

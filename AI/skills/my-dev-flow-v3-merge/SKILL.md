@@ -2,8 +2,7 @@
 name: my-dev-flow-v3-merge
 description: >-
   Executes approved Gate C git actions (commit, push, PR, merge) once Tests
-  success and Lenses clean hold. Use for my-dev-flow-v3-merge or post-Gate-C
-  delivery.
+  success and Lenses clean hold. Use for my-dev-flow-v3-merge.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
   version: "3.1"
@@ -12,8 +11,7 @@ metadata:
 
 # my-dev-flow-v3-merge
 
-**Orchestrator:** [my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md#turn-loop) · [Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).
-**Isolation:** Runs in a fresh subagent after Gate C consent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)). Always ask via Gate C before `commit`, `push`, `PR`, or `merge`; hard-stop if `Gate C approved` is empty or lacks `Provenance: gate-c-approved`, execute only explicitly approved actions, and return `candidate Status: done|paused` instead of writing `Status` ([hitl.md](../my-dev-flow-v3/references/hitl.md)). Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/merge.md` (do **not** open `my-dev-flow-v3/SKILL.md`). Always require Gate C approval before `commit`, `push`, `PR`, or `merge`; hard-stop if `Gate C approved` is empty or lacks `Provenance: gate-c-approved`, execute only approved actions, and return `candidate Status: done|paused` instead of writing `Status`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Preconditions
 

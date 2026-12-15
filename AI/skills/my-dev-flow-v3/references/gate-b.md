@@ -30,7 +30,7 @@ Run `python3 -B {skill}/scripts/card-ops.py gate-b .my-docs/workflow/<slug> --ti
 - **Blocking:** ask user; on `yes` pass `--quote` (≥12 chars); sets `Gate B approved` + `Provenance` + `Gate B settled after backloop: yes` if backloop active.
 - **Auto / Async:** stamps `gate-b auto — gen:<N>` (or `Build armed: yes — gen:<N>` after digest pause + arm) + `Gate B settled after backloop: yes` if backloop active.
 
-Never clear `design-backloop` until `Gate B settled after backloop: yes`, then clear `design-backloop` + reset field to `N/A` same turn.
+Never clear `design-backloop` until `Gate B settled after backloop: yes`, then run `card-ops.py backloop-clear .my-docs/workflow/<slug>` same turn.
 
 ## Build fail-closed check
 

@@ -1,6 +1,6 @@
 # lens-perf — Performance
 
-Follow [lenses-overview.md](lenses-overview.md). Read `{performance-optimization}/SKILL.md` (and `{vercel-react-best-practices}/SKILL.md` if React/Next UI changed).
+Follow [lenses-overview.md](lenses-overview.md). Read `{performance-optimization}/SKILL.md` *(if installed)* (and `{vercel-react-best-practices}/SKILL.md` if installed and React/Next UI changed).
 
 Check for N+1 queries, unbounded fetches, missing pagination, waterfalls, hot-path waste, and bundle bloat.
 

@@ -35,11 +35,11 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 | **Claude Code** | `Agent` (or `Task`) with allowed alias or custom agent ID (`/tasks`) |
 | **Other** | Active runtime's isolated subagent tool and existing permissions |
 
-**Optional `dotfiles` picker:** `python3 AI/runner/choose-model.py <role>` (`--runtime`, `--inventory -`, `--author-family`, `--unavailable`, `--family`). If absent, resolve directly from runtime catalog.
+**Optional `dotfiles` picker:** `python3 AI/runner/choose-model.py <role>` (`v3-orchestrator`, `v3-design`, `v3-design-review`, `v3-db-review`, `v3-code`, `v3-review`, `v3-test`, `v3-merge`; flags `--runtime`, `--inventory -`, `--author-family`, `--unavailable`, `--family`). Note: `choose-model.py` probes `codex` (`gpt-*`) and `agy` (`gemini-*`); for other runtimes or if absent, resolve directly from runtime catalog.
 
 ## Startup line
 
-Before each launch (and in subagent's first update):
+Parent outputs once per run start and before each subagent launch (do not echo inside prompts or subagent replies):
 `<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <tier, family pairing/fallback, selection reason>`
 
 For unconfirmed IDs use `<selector> (resolved by runtime)` or `<runtime default | inherited session model | session model> (ID unavailable)`; update user if launch metadata reveals an ID or substitution.

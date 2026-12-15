@@ -1,9 +1,8 @@
 ---
 name: my-dev-flow-v3-code
 description: >-
-  Runs tdd-review, TDD build (Red→Green→Refactor), and fix-tests after Gate B
-  settled. Enforces Verify gate (max 3). Use for my-dev-flow-v3-code or post-Gate-B
-  implementation.
+  Runs TDD build (Red→Green→Refactor) and fix-tests after Gate B settled,
+  enforcing Verify gate (max 3). Use for my-dev-flow-v3-code.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
   version: "3.1"
@@ -14,8 +13,7 @@ metadata:
 
 Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md).
 
-**Orchestrator:** [my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md#turn-loop) · [Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).
-**Isolation:** Runs in a fresh subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)); continue unpaid stages in this skill until Hard stop; never write parent-only fields on `00-run.md`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Iron law & diff discipline
 
@@ -29,4 +27,4 @@ Red → verify fail → minimal Green → verify pass → Refactor for behavior/
 
 Block `build` unless Design clean, Grill closed, `04a ok`, no `design-stale`/`design-backloop`, and Gate B settled matching current `Gate B settle gen` ([gate-b.md](../my-dev-flow-v3/references/gate-b.md): `Gate B approved` + provenance, `gate-b auto — gen:<N>`, or `Build armed: yes — gen:<N>`). Else return `Result: blocked — Gate B not settled`.
 
-**Stages:** `tdd-review`, `build`, `fix-tests` (`stages/<id>.md`) · [clarity-check](../my-dev-flow-v3/SKILL.md#clarity-check).
+**Stages:** `build`, `fix-tests` (`stages/<id>.md`).
