@@ -149,6 +149,61 @@ class CardOpsTests(unittest.TestCase):
         self.assertIn("design-backloop", card_ops.get_field(lines, "Stale flags") or "")
         self.assertEqual(card_ops.get_field(lines, "Gate B settled after backloop"), "no")
 
+    def test_format_compact_single_line(self):
+        line = card_ops.format_compact({"ok": True, "action": "parallel", "pending_parallel": ["api", "db"]})
+        self.assertEqual(line, "ok=parallel | pending_parallel=api,db")
+
+    def test_prompt_snapshot_filters_defaults_and_maps_stages(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-prompt",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,yes,no",
+            "--ideation-confirmed",
+            "Add endpoint and migration",
+        ])
+        out = self.run_cmd(["prompt", str(self.run_dir), "--next", "api|db"])
+        self.assertEqual(out["skill"], "my-dev-flow-v3-design-review")
+        self.assertEqual(
+            out["open"],
+            [
+                "my-dev-flow-v3-design-review/stages/api-contract-review.md",
+                "my-dev-flow-v3-design-review/stages/db-design-review.md",
+            ],
+        )
+        self.assertNotIn("stale", out["snapshot"])
+        compact = card_ops.format_compact(out)
+        self.assertIn("Skill: my-dev-flow-v3-design-review", compact)
+        self.assertIn("Active: notes=ideation-confirmed", compact)
+
+    def test_risk_gated_gate_b_allows_full_auto_when_low_risk_and_blocks_auth(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-risk",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,no,no",
+            "--ideation-confirmed",
+            "Add non-breaking read API",
+        ])
+        out = self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+        self.assertEqual(out["tier"], "auto")
+
+        self.run_cmd(["has-flip", str(self.run_dir), "--auth", "yes"])
+        with self.assertRaises(SystemExit):
+            self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+
 
 if __name__ == "__main__":
     unittest.main()

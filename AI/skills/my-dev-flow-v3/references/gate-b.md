@@ -1,39 +1,37 @@
 # Gate B — design → Build
 
-Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([SKILL.md — Turn loop](../SKILL.md#turn-loop)).
+Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`**.
 
 ## Settle generation
 
 - `Gate B settle gen`: integer starting at `0`.
-- Valid settle tokens (gen must equal current `Gate B settle gen`):
+- Valid settle tokens (gen must match current `Gate B settle gen`):
   - Blocking: `Gate B approved: yes — gen:<N>` + `Provenance: gate-b-approved`
   - Auto: `Notes` / `Run log` `gate-b auto — gen:<N>`
   - Async-notify: `Build armed: yes — gen:<N>`
 - `Gate B settled after backloop`: `N/A` | `no` | `yes`.
 
-**Bump `Gate B settle gen` (+1) and clear all settle tokens on:**
-- Design amendment / `design-backloop` (also reset `Last Verify` fields and set `Gate B settled after backloop: no`)
-- Mid-run Upgrade (`simple` → `full`)
-- Any `Has` flag flipping to `yes` ([lenses.md](lenses.md))
+**Bump `Gate B settle gen` (+1) and clear settle tokens on:** `design-backloop` (also reset `Last Verify` fields + set `Gate B settled after backloop: no`), Mid-run Upgrade (`simple` → `full`), or any `Has` flip to `yes` ([lenses.md](lenses.md)).
 
 ## Tier
 
-| Mode / Scope | Tier |
+Risk-gated in both Mode `simple` and Mode `full`:
+
+| Scope / Risk | Tier |
 |--------------|------|
-| `full` | Blocking |
-| `simple` + `API` / `DB` in {`no`, verified `tiny-contract-tweak`} + `auth/PII/schema=no` | Auto (`Has UI` does not block auto) |
-| `simple` + non-tiny `API` or `DB` in {`yes`, `unknown`}, or `auth/PII/schema` in {`yes`, `unknown`} | Blocking (`unknown` ≠ `no`) |
+| `auth=no`, `API`/`DB` ≠ `unknown` (or `tiny-contract-tweak`), no `design-backloop`, no `gate-b-blocking` / `breaking-change` / `destructive-migration` note | Auto (`Has UI` excluded) |
+| `auth` ∈ {`yes`, `unknown`}, non-tiny `API`/`DB` = `unknown`, `design-backloop` active, or breaking/destructive/explicit-blocking note | Blocking |
 
-Async-notify: allowed only on Mode `simple` auto when user requests a veto window.
+Async-notify: allowed on auto paths when user requests a veto window.
 
-## Parent execution (`gate-b`) — or `card-ops.py gate-b`
+## Parent execution (`gate-b`)
 
-1. **Blocking:** Ask user; on `yes`, write `Gate B approved: yes — gen:<N>` + `Provenance: gate-b-approved` (`user: "<≥12 chars>"`), append `Gate B approved — gen:<N>` to `## Run log`, and set `Gate B settled after backloop: yes` if backloop active.
-2. **Auto:** Verify `simple` + `auth/PII/schema=no` + each of `API`/`DB` is `no` or verified `tiny-contract-tweak`; write `gate-b auto — gen:<N>` to `Notes` and `## Run log`; set `Gate B settled after backloop: yes` if backloop active.
-3. **Async-notify:** Post digest, set `Status: paused` (paused-wait; do not re-run `gate-b`), then on arm write `Build armed: yes — gen:<N>`, append arm line to `## Run log`, and set `Gate B settled after backloop: yes` if backloop active.
+Run `python3 -B {skill}/scripts/card-ops.py gate-b .my-docs/workflow/<slug> --tier auto|blocking|async [--quote "..."]`:
+- **Blocking:** ask user; on `yes` pass `--quote` (≥12 chars); sets `Gate B approved` + `Provenance` + `Gate B settled after backloop: yes` if backloop active.
+- **Auto / Async:** stamps `gate-b auto — gen:<N>` (or `Build armed: yes — gen:<N>` after digest pause + arm) + `Gate B settled after backloop: yes` if backloop active.
 
-Never clear `design-backloop` or route to `build` on a pre-backloop settle; wait until `Gate B settled after backloop: yes` (or legacy post-Notes Run-log line), then clear `design-backloop` + reset field to `N/A` same turn.
+Never clear `design-backloop` until `Gate B settled after backloop: yes`, then clear `design-backloop` + reset field to `N/A` same turn.
 
 ## Build fail-closed check
 
-`build` checks in order ([verify.md](verify.md#build-gate-b-check)): Design clean → Grill closed → `04a ok` → no `design-stale`/`design-backloop` → Gate B settled (else `Result: blocked — Gate B not settled` + subtype).
+`build` checks ([verify.md](verify.md#build-gate-b-check)): Design clean → Grill closed → `04a ok` → no `design-stale`/`design-backloop` → Gate B settled (else `Result: blocked — Gate B not settled`).

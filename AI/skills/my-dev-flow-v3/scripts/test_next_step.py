@@ -584,6 +584,71 @@ class NextStepTests(unittest.TestCase):
         self.assertEqual(res_ok["next"], "gate-b")
         self.assertEqual(res_ok["validation_errors"], [])
 
+    def test_format_compact_omits_empty_optional_fields(self):
+        self.write("00-run.md", self.base_card())
+        res = next_step.evaluate(self.run_dir)
+        line = next_step.format_compact(res)
+        self.assertIn("next=ideation", line)
+        self.assertIn("skill=my-dev-flow-v3-design", line)
+        self.assertNotIn("blocked=", line)
+        self.assertNotIn("err=", line)
+
+    def test_risk_gated_gate_b_and_auto_security_lens(self):
+        # Low-risk Mode full (auth=no, known api/db, no backloop) auto-settles Gate B
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | no | no",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Add read endpoint"; grill-skip — user: "Skip"',
+                },
+            ),
+        )
+        self.write("01a-gate-a.md", "# Gate A\n\n**Result:** ok\n")
+        self.write("02-skim.md", "# Skim\n\n**Result:** done\n")
+        self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-api-contract-review.md", "# API\n\n**Result:** clean\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
+        res_gb = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_gb["next"], "gate-b")
+        self.assertEqual(res_gb["gate_b_tier"], "auto")
+        self.assertIn("tier=auto", next_step.format_compact(res_gb))
+
+        # auth=yes keeps Gate B blocking and auto-requires security lens post-build
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="simple",
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | no | no | yes",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Add auth guard"; grill-skip — user: "Skip"',
+                },
+            ),
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_b_tier"], "blocking")
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="simple",
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | no | no | yes",
+                    "Last stage": "build",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-16T06:30:00+07:00",
+                    "Last verify settle-gen": "0",
+                },
+            ),
+        )
+        res_sec = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_sec["next"], "finalize-lens-plan")
+        self.assertIn("security", res_sec["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

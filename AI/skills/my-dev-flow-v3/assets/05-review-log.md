@@ -1,7 +1,6 @@
 # Code review log
 
-**Overall Result:** pending | clean | needs fix  
-(file-top alone never pays Review clean)
+**Overall Result:** pending | clean | needs fix
 
 ## Adversarial
 
@@ -10,8 +9,6 @@
 ## Quality
 
 **Result:** pending | clean | needs fix
-
-*(Check structural simplification after the green vertical slices land, and flag tests coupled to internal helpers or mocking internal collaborators instead of system boundaries.)*
 
 ## Merged
 

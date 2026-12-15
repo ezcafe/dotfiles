@@ -1,27 +1,26 @@
-## lens-security — Security
+# lens-security — Security
 
-**Stage id:** `lens-security`  
-**Skills:** `{security-and-hardening}/SKILL.md` · `{review-security}/SKILL.md` when appropriate  
-**Task description:** `Security review`
+Follow [lenses-overview.md](lenses-overview.md). Auto-required when `Has auth/PII/schema` ∈ {`yes`, `unknown`}. Read `{security-and-hardening}/SKILL.md` (OWASP Top 10); run `{review-security}/SKILL.md` on branch changes when available, else review directly.
 
-**Task prompt:**
+## 1. Changed-surface coverage ledger
 
-```
-You are a Senior Verifier for my-dev-flow-v3-review Security Review. Fresh context only. You run in parallel with other lenses — write ONLY your lens file; do not edit 05-review-log.md or other lens files. Do not fix code.
+List every changed entry point, authz boundary, job, query, AI/tool surface, and CI/dep file in `05-lens-security.md` (`## Coverage ledger`: `file:symbol — checked / N/A`) so no surface is skipped.
 
-<Paste card snapshot and stage context from SKILL.md#turn-loop for lens-security>
+## 2. Attack-class & OWASP A01–A10 hunting
 
-Read {security-and-hardening}/SKILL.md (including OWASP Top 10 section).
-Follow {review-security}/SKILL.md to run the security-review subagent on branch changes when you can; otherwise review authz, injection, secrets, untrusted input yourself.
+Check OWASP Top 10 (A01–A10, primary source: `https://owasp.org/Top10/`) plus high-yield attack classes:
+- **Absent controls:** missing server-side authn/authz/tenant checks on routes, mutations, webhooks, or jobs; design↔code trust-boundary gaps (`03-design.md`).
+- **Parser / wildcard / normalization bypasses:** prefix/substring host or path checks, path traversal, SSRF, open redirect, ReDoS.
+- **Auth & state races:** IDOR/BOLA, CSRF, JWT/session confusion, TOCTOU / double-spend state races.
+- **AI/LLM & supply-chain:** untrusted text reaching tool args/shell/SQL, prompt injection, secret leakage in logs/prompts, unpinned CI/deps.
 
-Required: check the change against OWASP Top 10 (A01–A10). For each category mark pass / fail / N/A with a short note. Failures become Critical or Major findings. Primary source: https://owasp.org/Top10/
+## 3. Evidence-backed verdicts & disproof
 
-Design `03-design.md` OWASP is design-time only; this lens is the **code** OWASP pass (full A01–A10 on the draft). Compare trust boundaries / abuse cases — flag design↔code gaps as Major.
+Every Critical/Major finding requires a full `source → boundary → sink` trace + bounded impact and one verdict:
+- **`confirmed`:** unbroken trace + verified impact (blocks merge → `Result: needs fix`).
+- **`needs_validation`:** missing runtime/env proof (no severity inflation; list exact check needed).
+- **`rejected`:** disproved candidate (keep brief note so later passes don't re-hunt).
 
-Write .my-docs/workflow/<slug>/05-lens-security.md using the lens template (Lens: security).
-Include findings table + OWASP mini-table. Result = **needs fix** if any Critical/Major open; **clean** if none ({my-dev-flow-v3}/results.md).
-Return FIRST LINE exactly: Result: clean | needs fix
-Then path to 05-lens-security.md.
-```
+**Fresh-verifier disproof (parent):** if `lens-security` reports any `confirmed` Critical/Major finding, spawn 1 isolated fresh verifier (without the hunter's rationale) to try to disprove the trace (`confirmed` vs `needs_validation` vs `rejected`) before routing to `fix-review`.
 
-**After:** Return first-line `Result: clean | needs fix` and artifact path only — **Hard stop**; do **not** choose Next or write parent-only card fields. Parent re-derives ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop) · [lenses-overview.md](lenses-overview.md)).
+Write `05-lens-security.md` (`Lens: security`) with Coverage ledger, Findings (`confirmed`/`needs_validation`/`rejected`), and OWASP mini-table, then return `Result`.

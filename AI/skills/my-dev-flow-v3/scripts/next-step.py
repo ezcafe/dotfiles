@@ -474,13 +474,13 @@ def eval_pre_build(
     warnings: list[str],
     validation_errors: list[str],
 ) -> dict[str, Any]:
-    gate_b_tier = (
-        "auto"
-        if mode == "simple"
-        and has["auth"] == "no"
-        and ((has["api"] == "no" and has["db"] == "no") or tiny)
-        else "blocking"
+    gate_b_blocking = (
+        has["auth"] in {"yes", "unknown"}
+        or (not tiny and (has["api"] == "unknown" or has["db"] == "unknown"))
+        or "design-backloop" in stale
+        or any(has_note(fields, tok) for tok in ("gate-b-blocking", "breaking-change", "destructive-migration"))
     )
+    gate_b_tier = "blocking" if gate_b_blocking else "auto"
 
     def res(nxt: str, reason: str, blocked_by: list[str] | None = None) -> dict[str, Any]:
         return {
@@ -680,7 +680,7 @@ def eval_post_build(
     if last_verify_at in {"", "none"}:
         return res("Stop", "Last Verify is verify-pass but Last verify-pass at is 'none' — stamp ISO-8601 timestamp first")
 
-    # Row 7: missing required api/db in Lens plan
+    # Row 7: missing required api/db/security in Lens plan
     lens_plan = parse_lens_plan(fields.get("lens plan", "none"))
     missing_req = []
     if not tiny:
@@ -688,6 +688,8 @@ def eval_post_build(
             missing_req.append("api")
         if has["db"] in {"yes", "unknown"} and "db" not in lens_plan:
             missing_req.append("db")
+    if has["auth"] in {"yes", "unknown"} and "security" not in lens_plan:
+        missing_req.append("security")
     if missing_req:
         return res("finalize-lens-plan", f"Lens plan missing required lenses: {', '.join(missing_req)}")
 
@@ -839,6 +841,27 @@ def eval_post_build(
     return res("Decision N", "No Post-Build routing condition matched", ["unmatched post-build state"])
 
 
+def format_compact(result: dict[str, Any]) -> str:
+    """Return a single-line summary of router output for token-efficient CLI runs."""
+    parts = [
+        f"next={result['next']}",
+        f"skill={result['skill']}",
+        f"phase={result['phase']}",
+    ]
+    if result.get("next") == "gate-b" and result.get("gate_b_tier"):
+        parts.append(f"tier={result['gate_b_tier']}")
+    parts.append(f"reason={result['reason']}")
+    if result.get("pending_parallel"):
+        parts.append(f"parallel={','.join(result['pending_parallel'])}")
+    if result.get("blocked_by"):
+        parts.append(f"blocked={'; '.join(result['blocked_by'])}")
+    if result.get("warnings"):
+        parts.append(f"warn={'; '.join(result['warnings'])}")
+    if result.get("validation_errors"):
+        parts.append(f"err={'; '.join(result['validation_errors'])}")
+    return " | ".join(parts)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=pathlib.Path, help="Path to .my-docs/workflow/<slug>")
@@ -847,9 +870,17 @@ def main() -> int:
         action="store_true",
         help="Exit non-zero if card or artifact invariants fail",
     )
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Print a single-line summary instead of JSON",
+    )
     args = parser.parse_args()
     result = evaluate(args.run_dir)
-    print(json.dumps(result, indent=2))
+    if args.compact:
+        print(format_compact(result))
+    else:
+        print(json.dumps(result, separators=(",", ":")))
     if args.validate and result.get("validation_errors"):
         return 1
     return 0

@@ -398,8 +398,15 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
     tiny = "tiny-contract-tweak" in notes and "tiny-contract-tweak" in prov
 
     if args.tier == "auto":
-        if mode != "simple" or has["auth"] != "no" or (not tiny and (has["api"] != "no" or has["db"] != "no")):
-            raise SystemExit("Gate B auto is illegal for current Mode/Has flags")
+        stale = [f.lower() for f in parse_csv_tokens(get_field(lines, "Stale flags"))]
+        blocking_note = any(tok in notes for tok in ("gate-b-blocking", "breaking-change", "destructive-migration"))
+        if (
+            has["auth"] != "no"
+            or (not tiny and (has["api"] == "unknown" or has["db"] == "unknown"))
+            or "design-backloop" in stale
+            or blocking_note
+        ):
+            raise SystemExit("Gate B auto is illegal for current Has/stale/risk flags")
         lines = remove_notes_matching(lines, "gate-b auto")
         lines = add_note_token(lines, f"gate-b auto — gen:{gen}")
         lines = append_run_log(lines, f"gate-b auto — gen:{gen}")
@@ -438,8 +445,112 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
     return {"ok": True, "action": "parallel", "pending_parallel": nxt}
 
 
+STAGE_SKILL = {
+    "ideation": "my-dev-flow-v3-design",
+    "gate-a": "my-dev-flow-v3-design",
+    "skim": "my-dev-flow-v3-design",
+    "analyze": "my-dev-flow-v3-design",
+    "grill": "my-dev-flow-v3-design",
+    "design": "my-dev-flow-v3-design",
+    "design-phase": "my-dev-flow-v3-design",
+    "design-update": "my-dev-flow-v3-design",
+    "api-contract-review": "my-dev-flow-v3-design-review",
+    "db-design-review": "my-dev-flow-v3-design-review",
+    "api|db": "my-dev-flow-v3-design-review",
+    "design-review": "my-dev-flow-v3-design-review",
+    "design-verify-phase": "my-dev-flow-v3-design-review",
+    "tdd-review": "my-dev-flow-v3-code",
+    "build": "my-dev-flow-v3-code",
+    "fix-tests": "my-dev-flow-v3-code",
+    "adversarial": "my-dev-flow-v3-review",
+    "quality": "my-dev-flow-v3-review",
+    "code-review-phase": "my-dev-flow-v3-review",
+    "merge-findings": "my-dev-flow-v3-review",
+    "fix-review": "my-dev-flow-v3-review",
+    "smoke": "my-dev-flow-v3-test",
+    "test-full": "my-dev-flow-v3-test",
+    "test-lite": "my-dev-flow-v3-test",
+    "merge": "my-dev-flow-v3-merge",
+}
+
+
+def resolve_stage_target(nxt: str) -> tuple[str, list[str]]:
+    if nxt == "api|db":
+        return "my-dev-flow-v3-design-review", [
+            "my-dev-flow-v3-design-review/stages/api-contract-review.md",
+            "my-dev-flow-v3-design-review/stages/db-design-review.md",
+        ]
+    if nxt.startswith("lens-"):
+        lenses = [part.strip() for part in nxt.split("|") if part.strip().startswith("lens-")]
+        opens = [f"my-dev-flow-v3-review/stages/{l}.md" for l in lenses]
+        opens.append("my-dev-flow-v3-review/stages/lenses-overview.md")
+        return "my-dev-flow-v3-review", opens
+    skill = STAGE_SKILL.get(nxt)
+    if not skill:
+        raise SystemExit(f"Stage '{nxt}' does not map to a subflow skill")
+    return skill, [f"{skill}/stages/{nxt}.md"]
+
+
+def cmd_prompt(args: argparse.Namespace) -> dict:
+    _, lines = load_card(args.run_dir)
+    skill, opens = resolve_stage_target(args.next)
+    snap: dict[str, str] = {
+        "slug": get_field(lines, "Slug") or "",
+        "mode": get_field(lines, "Mode") or "",
+        "profile": get_field(lines, "Review profile") or "",
+        "has": get_field(lines, "Has UI / API / DB / auth/PII/schema") or "",
+        "gen": get_field(lines, "Gate B settle gen") or "0",
+        "status": get_field(lines, "Status") or "running",
+    }
+    optional_map = (
+        ("stale", "Stale flags"),
+        ("notes", "Notes"),
+        ("lens_plan", "Lens plan"),
+        ("author_families", "Author families"),
+        ("owned_files", "Owned files"),
+        ("baseline", "Pre-dispatch baseline"),
+    )
+    for key, label in optional_map:
+        val = get_field(lines, label)
+        if val and val.lower() not in {"none", "n/a", "design: none | code: none"}:
+            snap[key] = val
+    return {
+        "ok": True,
+        "action": "prompt",
+        "run_dir": str(args.run_dir),
+        "next": args.next,
+        "skill": skill,
+        "skill_md": f"{skill}/SKILL.md",
+        "open": opens,
+        "snapshot": snap,
+    }
+
+
+def format_compact(out: dict) -> str:
+    """Return a single-line (or compact block for prompt) summary of a card-ops command."""
+    if out.get("action") == "prompt":
+        s = out["snapshot"]
+        lines = [
+            f"Skill: {out['skill']} ({out['skill_md']}) | Next: {out['next']} | Run: {out['run_dir']}",
+            f"Card: slug={s['slug']} | mode={s['mode']} | profile={s['profile']} | gen={s['gen']} | status={s['status']} | has={s['has']}",
+            f"Open: {', '.join(out['open'])}",
+        ]
+        extras = [f"{k}={s[k]}" for k in ("stale", "notes", "lens_plan", "author_families", "owned_files", "baseline") if k in s]
+        if extras:
+            lines.append("Active: " + " | ".join(extras))
+        return "\n".join(lines)
+    parts = [f"ok={out.get('action', 'done')}"]
+    for k, v in out.items():
+        if k in {"ok", "action"}:
+            continue
+        val = ",".join(str(x) for x in v) if isinstance(v, list) else str(v)
+        parts.append(f"{k}={val or 'none'}")
+    return " | ".join(parts)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--compact", action="store_true", help="Print a single-line summary instead of JSON")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("seed", help="Create streamlined 00-run.md")
@@ -501,6 +612,11 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--clear", action="store_true")
     pl.set_defaults(func=cmd_parallel)
 
+    pr = sub.add_parser("prompt", help="Emit compact subagent handoff snapshot from 00-run.md")
+    pr.add_argument("run_dir", type=pathlib.Path)
+    pr.add_argument("--next", required=True, help="Expected Next stage id")
+    pr.set_defaults(func=cmd_prompt)
+
     return p
 
 
@@ -508,7 +624,10 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     out = args.func(args)
-    print(json.dumps(out, indent=2))
+    if args.compact:
+        print(format_compact(out))
+    else:
+        print(json.dumps(out, separators=(",", ":")))
     return 0
 
 
