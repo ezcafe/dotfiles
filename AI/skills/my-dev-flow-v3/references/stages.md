@@ -1,6 +1,6 @@
 # Stage index
 
-Progress: ≤5 terse lines + artifact path per step (conclusion and next action only); append 1 event line to `00-run.md` `## Run log` ([turn-loop.md](turn-loop.md#after-subagent-checklist)).
+Progress: ≤5 terse lines + artifact path per step (conclusion and next action only); append 1 event line to `00-run.md` `## Run log` ([turn-loop.md](../SKILL.md#after-subagent-checklist)).
 
 ## Status vs stage
 

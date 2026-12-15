@@ -10,7 +10,7 @@
    - Subagent drafts `01-idea.md` and returns `Stop reason: hitl:ideation` with its clarifying question (never asks the user directly).
    - Parent asks the user; once confirmed, parent stamps `Notes: ideation-confirmed` and `Provenance: ideation-confirmed — user: "Yes, round half-up at 2 decimals"` on `00-run.md`.
 3. **Design and design verification:**
-   - Parent re-derives `Next: design-phase` via [turn-loop.md](../../my-dev-flow-v3/turn-loop.md) (allowed on cold start by [grill.md](../grill.md)).
+   - Parent re-derives `Next: design-phase` via [turn-loop.md](../../SKILL.md#turn-loop) (allowed on cold start by [grill.md](../grill.md)).
    - Subagent writes `02-analysis.md`, `02b-grill.md` (`frontier-empty`), `03-design.md` (`Result: done`, explaining Option A vs B with examples), and `04-tasks.md`.
    - Subagent stops at skill boundary; parent spawns `my-dev-flow-v3-design-review` for `design-verify-phase`, which writes `03a-design-review-log.md` (`Result: clean`).
 4. **Gate B (auto) and Build:**

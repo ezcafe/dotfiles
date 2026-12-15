@@ -1,47 +1,44 @@
 ---
 name: my-dev-flow-v3-design-review
 description: >-
-  Reviews design artifacts. Prefer design-update first when Result needs update.
-  Prefer re-run Isolated/design-review only when unpaid ≠ needs update (missing
-  or Result pending). Mode full: both Isolated unpaid → same-turn parallel only;
-  Prefer general design-review after Isolated paid. Mode simple:
-  design-verify-phase. Runs as isolated Task when orchestrated; never AskQuestion
-  for HITL (Parent-relay); hard-stop + Return shape; parent stamps parent-only
-  card fields — hitl (consent/Status/Last stage/Next/verify). Use when run
-  my-dev-flow-v3-design-review or after design before Build.
+  Reviews design artifacts. Runs design-update first when Result is needs
+  update, parallel API and DB reviews in Mode full when required, then general
+  design-review; or design-verify-phase in Mode simple. Runs as an isolated
+  subagent when orchestrated; returns hard-stop signals so the parent stamps
+  00-run.md. Use when running my-dev-flow-v3-design-review or after design
+  before Build.
+compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
+metadata:
+  version: "3.1"
+  spec: "https://agentskills.io"
 ---
 
 # my-dev-flow-v3-design-review
 
-**Orchestrator SoT:** Isolated unpaid, Design clean — [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · [../my-dev-flow-v3/results.md](../my-dev-flow-v3/results.md).
+**Orchestrator source of truth:** [../my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md#turn-loop) · [results.md](../my-dev-flow-v3/references/results.md).
 
-**Isolation:** When parent orchestrates, this skill runs as one fresh Task. Hard stop / Return shape / skill map SoT = [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md). After Task = [../my-dev-flow-v3/step-0.md](../my-dev-flow-v3/step-0.md) After Task (+ Always §8). Do **not** equate [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md) with map/After (optional narrative only). Continue unpaid stages **in this skill only** until Hard stop. Parallel `api|db` = two Tasks same turn. Return the spawn **Return shape**. Solo: run directly.
+**Isolation:** When orchestrated, this skill runs in one fresh isolated subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)). Continue unpaid stages inside this skill only until a Hard stop; `api|db` spawns two subagents in parallel in the same turn. Return the standard `Return shape`. When running solo, follow [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
-## Solo FIRST
+## Solo entry checks
 
-1. Min card: Mode, profile, Has flags, settle gen on `00-run.md`.  
-2. Unpaid bans: no Isolated / design-review / design-verify while ¬ Design present, design-update unpaid, Notes `design-stale`, or **Grill open** ([../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) unsafe jumps · [../my-dev-flow-v3/grill.md](../my-dev-flow-v3/grill.md)).  
-3. Parent-only ban: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated = signals only; labeled solo carve after AskQuestion — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md)).  
-4. Derive Next (solo must derive): [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · Prefer SoT [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · stage index [stages.md](stages.md). Prefer unpaid `design-update` when **design-update unpaid**; Prefer **Grill open** → `grill` first; Prefer re-run Isolated / design-review / design-verify only when unpaid ≠ **`needs update`** — defs [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md). If derived Next ∉ this skill’s stage ids (`design-update` / `grill` / …) → open that skill’s stage via [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) Open 1–2 **or** hard-stop `skill-boundary:<id>` — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) skill-boundary.  
-5. Solo entry: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) (incl. skill-boundary when Next outside this skill).
+1. Verify `00-run.md` has `Mode`, `Review profile`, `Has` flags, and `Gate B settle gen`.
+2. Enforce prerequisites ([always-on safety checks](../my-dev-flow-v3/SKILL.md#always-on-safety-checks)): never run Isolated reviews, `design-review`, or `design-verify-phase` while `03-design.md` is not `done`, Design update is unpaid, `design-stale` is active, or Grill is open.
+3. Derive Next from [SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop). If the next stage belongs to another skill (such as `design-update` or `grill`), open that skill's stage file or hard-stop with `skill-boundary:<id>`.
 
 ## Stages
 
 | Id | File |
 |----|------|
-| api-contract-review | [stages/api-contract-review.md](stages/api-contract-review.md) |
-| db-design-review | [stages/db-design-review.md](stages/db-design-review.md) |
-| design-review | [stages/design-review.md](stages/design-review.md) |
-| design-verify-phase | [stages/design-verify-phase.md](stages/design-verify-phase.md) |
+| `api-contract-review` | [stages/api-contract-review.md](stages/api-contract-review.md) |
+| `db-design-review` | [stages/db-design-review.md](stages/db-design-review.md) |
+| `design-review` | [stages/design-review.md](stages/design-review.md) |
+| `design-verify-phase` | [stages/design-verify-phase.md](stages/design-verify-phase.md) |
 
 ## Principles
 
-1. Unpaid = missing **or** Result ≠ `clean` (incl. `pending`). **design-update unpaid** / **Grill open** / Isolated unpaid — name+link only ([../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)). Orchestrated Task: write Result → **Hard stop** — do **not** Prefer Next; parent re-derives.  
-2. Allowed Results: `clean` \| `needs update` \| `pending` (Isolated also `skipped`). Advance-on-clean / Done when = `clean` only; writing **`needs update`** allowed ≠ Done.  
-3. Result **`needs update`** **or** rewrite unpaid → **Hard stop**; parent pays Run-log `design-update — settle-gen:<N>` **and** set **ALL** `03a*` → **`pending`** after `design-update` Task complete ([../my-dev-flow-v3/design-backloop.md](../my-dev-flow-v3/design-backloop.md) · [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) Always §8) — do **not** invent Run-log pay from this skill.  
-4. Mode full: launch Isolated / design-review only when Design present **and** ¬ design-update unpaid **and** ¬ Notes `design-stale` **and** ¬ **Grill open** — else FIRST blocked / Hard stop ([../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)).  
-5. Both Isolated unpaid → same-turn parallel **only**; general `design-review` after Isolated paid when required; resume only unpaid sibling — parent Prefer SoT ([../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)).  
-6. Mode **simple** `design-verify-phase`: Has API/DB ∈ {yes, unknown} (not tiny) → **must write** matching Isolated `03a-api`/`03a-db` + Results; Has=no / Notes `tiny-contract-tweak` → Notes-skip only ([stages/design-verify-phase.md](stages/design-verify-phase.md)). Never launch Isolated Prefer stages under Mode simple.  
-7. Do not deep-re-review paid isolated Results. Point API/DB skills from Isolated stages.  
-8. Never write parent-only card fields — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated Task); labeled solo carve — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md).  
-9. **Grounding:** Follow [source grounding](../my-dev-flow-v3/grounding.md).
+1. **Unpaid vs `needs update`:** Missing or `pending` routes to review; `needs update` routes to `design-update` (once Grill is closed). Orchestrated subagents return Result → Hard stop so parent re-derives.
+2. **Allowed Results:** `clean`, `needs update`, or `pending` (Isolated reviews also allow `skipped` when `Has=no` or `tiny-contract-tweak`). Advance only on `clean`.
+3. **Design-update handoff:** When `design-update` finishes, the parent appends `design-update — settle-gen:<N>` to `## Run log` and resets all `03a*` Results to `pending` ([design-backloop.md](../my-dev-flow-v3/references/design-backloop.md)).
+4. **Mode `full` vs `simple`:** Mode `full` runs parallel `api|db` when both are required and unpaid, then general `design-review`. Mode `simple` runs `design-verify-phase` (which writes required `03a-api`/`03a-db` files directly; never launch standalone Isolated stages under Mode `simple`).
+5. **Parent-only fields:** Never write parent-only fields on `00-run.md` ([hitl.md](../my-dev-flow-v3/references/hitl.md)).
+6. **Source grounding:** Follow [SKILL.md — Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).

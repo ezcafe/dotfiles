@@ -9,19 +9,19 @@
 | Token | Meaning |
 |-------|---------|
 | `clean` | Zero Critical/Major **and** required Isolated paid (`clean`\|`skipped`) — parent may advance |
-| `needs update` | Critical/Major open — unpaid under **design-update unpaid** ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)); **allowed to write** — do not force `clean` |
+| `needs update` | Critical/Major open — unpaid under **design-update unpaid** ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)); **allowed to write** — do not force `clean` |
 | `pending` | Unpaid / invalidated (Amend / Upgrade) |
 
-**Advance-on-clean / Done when:** parent advances only when overall Result is **`clean`** (and Design clean). Writing **`needs update`** is **allowed** ≠ Done — Hard stop; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).
+**Advance-on-clean / Done when:** parent advances only when overall Result is **`clean`** (and Design clean). Writing **`needs update`** is **allowed** ≠ Done — Hard stop; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
 
 ## FIRST
 
-1. ¬ **Design present** → `Result: blocked — Design not present` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).  
-2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) unsafe jumps).  
-3. Notes `design-stale` → `Result: blocked — design-stale` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) unsafe jumps).  
-4. **design-update unpaid** → `Result: blocked — design-update unpaid` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).  
+1. ¬ **Design present** → `Result: blocked — Design not present` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
+2. **Grill open** → `Result: blocked — Grill open` ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/references/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) unsafe jumps).  
+3. Notes `design-stale` → `Result: blocked — design-stale` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) unsafe jumps).  
+4. **design-update unpaid** → `Result: blocked — design-update unpaid` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
 5. Else proceed.
 
 Write overall `03a-design-review-log.md`. Respect Design clean (isolated paid when required). Never write Gate B consent.
 
-**After:** Return Result → **Hard stop** — do **not** Prefer Next. Parent pays Run-log only after `design-update` Task complete; parent re-derives ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/design-backloop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md) Always §8 · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/turn-loop.md)).
+**After:** Return Result → **Hard stop** — do **not** Prefer Next. Parent pays Run-log only after `design-update` Task complete; parent re-derives ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) Always §8 · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).

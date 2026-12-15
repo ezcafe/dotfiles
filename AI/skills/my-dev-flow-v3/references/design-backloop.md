@@ -7,7 +7,7 @@ When Build/review proves design contracts or IA wrong (subagents return `candida
 3. Reset `Last Verify: pending`, `Last verify-pass at: none`, `Last verify settle-gen: none`.
 4. Set `03a-design-review-log.md` and any `clean` Isolated `03a*` → `pending`.
 5. Keep `review-stale` / `test-stale` ([verify.md](verify.md)).
-6. Routing in [turn-loop.md](turn-loop.md) stays Pre-Build while `design-backloop` is set.
+6. Routing in [turn-loop.md](../SKILL.md#turn-loop) stays Pre-Build while `design-backloop` is set.
 
 ## Recovery steps
 

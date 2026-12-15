@@ -1,14 +1,14 @@
 # Example: isolated subagent spawn and hard stops
 
-**Source of truth:** [spawn-contract.md](../spawn-contract.md) · [models.md](../models.md) · [turn-loop.md](../turn-loop.md)
+**Source of truth:** [spawn-contract.md](../spawn-contract.md) · [models.md](../models.md) · [turn-loop.md](../../SKILL.md#turn-loop)
 
 ## Normal flow
 
-1. Parent derives **Expected Next** in [turn-loop.md](../turn-loop.md) (for example, `design`).
+1. Parent derives **Expected Next** in [turn-loop.md](../../SKILL.md#turn-loop) (for example, `design`).
 2. Parent opens [spawn-contract.md](../spawn-contract.md) and [models.md](../models.md), announces the model startup line, and spawns a **fresh** isolated subagent for `my-dev-flow-v3-design` with the verbatim Hard stop and Return shape blocks.
 3. The subagent executes unpaid stages **inside `my-dev-flow-v3-design` only** until it hits a Hard stop (for example, `skill-boundary:my-dev-flow-v3-design-review` or `hitl:grill-frontier`).
 4. The subagent returns its structured `Return shape` (`Last stage`, `Results`, `After signals`, `Stop reason`, `Blocked / questions for user`) without modifying parent-only fields on `00-run.md`.
-5. Parent executes the [After-subagent checklist](../turn-loop.md#after-subagent-checklist), updates `00-run.md`, and routes the next step.
+5. Parent executes the [After-subagent checklist](../../SKILL.md#after-subagent-checklist), updates `00-run.md`, and routes the next step.
 
 ## Hard stop examples
 

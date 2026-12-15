@@ -12,7 +12,7 @@ Cursor discovers skills from `~/.cursor/skills/`. After editing here, sync:
 ./AI/skills/sync-to-cursor.sh
 ```
 
-That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` without deleting unrelated skills. Task prompts should resolve `{skill-name}` to `AI/skills/<name>/` first (see [my-dev-flow-v3/step-0.md](my-dev-flow-v3/step-0.md#skills-path-check)).
+That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` without deleting unrelated skills. Task prompts should resolve `{skill-name}` to `AI/skills/<name>/` first (see [my-dev-flow-v3/step-0.md](my-dev-flow-v3/SKILL.md#skills-path-check)).
 
 ## When to use which
 
@@ -31,7 +31,7 @@ That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` witho
 
 | Skill | Role |
 |-------|------|
-| [my-dev-flow-v3](my-dev-flow-v3/SKILL.md) | **Current** end-to-end delivery orchestrator (settle gen; seed only `00-run.md`; isolated subflow Tasks). Prefer for new runs — [CUTOVER.md](my-dev-flow-v3/CUTOVER.md) |
+| [my-dev-flow-v3](my-dev-flow-v3/SKILL.md) | **Current** end-to-end delivery orchestrator (settle gen; seed only `00-run.md`; isolated subflow Tasks). Prefer for new runs — [CUTOVER.md](my-dev-flow-v3/references/CUTOVER.md) |
 | [my-dev-flow-v3-design](my-dev-flow-v3-design/SKILL.md) | v3 design (Ideation → Grill → Design / design-phase) |
 | [my-dev-flow-v3-design-review](my-dev-flow-v3-design-review/SKILL.md) | v3 design verification (+ isolated API/DB) |
 | [my-dev-flow-v3-code](my-dev-flow-v3-code/SKILL.md) | v3 TDD → Build → Fix |

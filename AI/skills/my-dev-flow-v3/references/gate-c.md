@@ -13,7 +13,7 @@ Typical `skip-review` escape pair: `Notes: smoke-pass` (alias `smoke-pass (re-ru
 
 ## Gate C checklist
 
-1. Confirm **Tests success** + **Lenses clean** ([turn-loop.md](turn-loop.md)).
+1. Confirm **Tests success** + **Lenses clean** ([turn-loop.md](../SKILL.md#turn-loop)).
 2. Check [acceptance evidence](verify.md#acceptance-evidence) before recording approval and before `merge`; if stale, set `test-stale` (reset `06` → `pending`) and re-route.
 3. Record exact approved actions in `Gate C approved` + `Provenance: gate-c-approved` (`user: "<≥12 chars>"`).
 4. Never route to `merge` unless `merge` ∈ `Gate C approved`.

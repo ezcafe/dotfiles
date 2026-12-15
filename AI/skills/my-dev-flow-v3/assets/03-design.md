@@ -2,7 +2,7 @@
 
 **Result:** pending | done
 
-Design counts as present only when this file exists and **Result** is `done` ([turn-loop.md](../turn-loop.md)).
+Design counts as present only when this file exists and **Result** is `done` ([turn-loop.md](../SKILL.md#turn-loop)).
 
 *(This document is read by the user during Design review and Gate B. Explain each option, trade-off, and architectural choice in plain, thorough detail with concrete examples such as real file paths, API/schema definitions, or request/data-flow snippets.)*
 
@@ -31,6 +31,6 @@ Name the chosen pattern (or direct approach), map the exact files/components to 
 
 ## Proposed Has (orchestrator applies to card)
 
-Record proposed values below; the parent (or solo runner) updates `00-run.md` per [lenses.md](../lenses.md) and [hitl.md](../hitl.md).
+Record proposed values below; the parent (or solo runner) updates `00-run.md` per [lenses.md](../references/lenses.md) and [hitl.md](../references/hitl.md).
 
 ## Has API / DB (proposed)

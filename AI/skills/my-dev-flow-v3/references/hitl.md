@@ -19,7 +19,7 @@
 
 | Flag | Clear only when |
 |------|-----------------|
-| `design-stale` | Mode-full `design` rewrites `03-design.md` with `Result: done` ([step-0.md](step-0.md#mid-run-upgrade)) |
+| `design-stale` | Mode-full `design` rewrites `03-design.md` with `Result: done` ([step-0.md](../SKILL.md#mid-run-upgrade)) |
 | `design-backloop` | Design clean + `04a ok` + `Gate B settled after backloop: yes` ([design-backloop.md](design-backloop.md)) |
 | `review-stale` | Review re-run after rebuild `Last verify-pass at` + Review clean (or `N/A` on `skip-review` — [verify.md](verify.md)) |
 | `test-stale` | Matching test/smoke run after rebuild `Last verify-pass at` + passing Result + current acceptance evidence ([verify.md](verify.md)) |
@@ -29,9 +29,9 @@
 
 1. Start first user-visible update with [startup line](models.md#startup-line).
 2. Require `Mode`, `Review profile`, `Gate B settle gen`, `Has` flags on `00-run.md`.
-3. Follow [turn-loop.md](turn-loop.md) checks and routing.
+3. Follow [turn-loop.md](../SKILL.md#turn-loop) checks and routing.
 4. Apply parent-only writes only after user confirmation or verification.
-5. If Next belongs to another skill, open its stage file(s) from [turn-loop.md](turn-loop.md#stage-map-and-files) or hard-stop `skill-boundary:<id>`.
+5. If Next belongs to another skill, open its stage file(s) from [turn-loop.md](../SKILL.md#stage-map-and-files) or hard-stop `skill-boundary:<id>`.
 
 ## Notes and Provenance pairs
 
@@ -66,9 +66,9 @@ When **Decision N** triggers, explain options clearly with concrete examples (`D
 |---------|--------|
 | Gate A escalates / `verify-fail` ×3 / review or test fix ×3 | Ask Decision N (never invent `ok` or waive `lite`/`full`). |
 | Design backloop | Run [design-backloop.md](design-backloop.md). |
-| Mid-run upgrade to `full` | Run [step-0.md](step-0.md#mid-run-upgrade). |
+| Mid-run upgrade to `full` | Run [step-0.md](../SKILL.md#mid-run-upgrade). |
 | User asks `skip-review` on `full` or `lite`/`full` | Ask Decision N (stay vs `simple`+`skip-review` if all 4 `Has`=`no`). |
 | `skip-review` missing Smoke or escape | Run [verify.md](verify.md#skip-review-ordered-recovery). |
 | Mode `full` task count ≥25 / out-of-scope Build edit | Ask Decision N. |
 
-`card-override`: fixes `00-run.md` `Next` mismatch only; never waives [turn-loop.md](turn-loop.md#always-on-safety-checks).
+`card-override`: fixes `00-run.md` `Next` mismatch only; never waives [turn-loop.md](../SKILL.md#always-on-safety-checks).

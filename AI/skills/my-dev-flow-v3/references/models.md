@@ -37,7 +37,7 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 
 ### Runner picker
 
-In `dotfiles`, run `python3 AI/runner/choose-model.py <role>` (Codex + Antigravity catalogs). Pass `--runtime <rt>` per allowed launcher, `--inventory -` (JSON entries with `runtime`, `model`, `family`, `tier`, and `effort` or `preset`) for custom/restricted inventories, `--author-family <fam>` for reviewers (`preview` = pre-authoring proposal only), `--unavailable <item>` on launch rejection, and `--family <fam>` when pinning a family.
+When running inside `dotfiles`, you may optionally run `python3 AI/runner/choose-model.py <role>` (Codex + Antigravity catalogs). If that helper is not present in the current repo, resolve candidates directly from the active runtime's subagent model list using the tier and family rules above. When using the picker, pass `--runtime <rt>` per allowed launcher, `--inventory -` (JSON entries with `runtime`, `model`, `family`, `tier`, and `effort` or `preset`) for custom/restricted inventories, `--author-family <fam>` for reviewers (`preview` = pre-authoring proposal only), `--unavailable <item>` on launch rejection, and `--family <fam>` when pinning a family.
 
 ## Startup line
 

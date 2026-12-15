@@ -9,7 +9,7 @@ Happy path (profile-qualified):
 - **E1 (Mode full + profile full):** `finalize-lens-plan` if missing required → independent Smoke (`Smoke source: Smoke-Task`) **before** Adv → Quality → lenses → …  
 - **Lite (Mode full|simple + profile lite):** Build-writes-Smoke may pay → Prefer `code-review-phase` → lenses → …  
 
-Notes `smoke-pass` (alias `smoke-pass (re-run)`) = companion only. SoT: [../my-dev-flow-v3/stages.md](../my-dev-flow-v3/stages.md) · [../my-dev-flow-v3/verify.md](../my-dev-flow-v3/verify.md).
+Notes `smoke-pass` (alias `smoke-pass (re-run)`) = companion only. SoT: [../my-dev-flow-v3/stages.md](../my-dev-flow-v3/references/stages.md) · [../my-dev-flow-v3/verify.md](../my-dev-flow-v3/references/verify.md).
 
 | Stage id | File |
 |----------|------|

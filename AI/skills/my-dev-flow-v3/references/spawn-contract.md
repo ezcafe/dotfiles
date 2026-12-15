@@ -4,19 +4,19 @@ Open with [models.md](models.md) whenever Expected Next maps to a subflow skill.
 
 ## Boundary
 
-- **Parent:** Step 0, [turn-loop.md](turn-loop.md), `00-run.md`, `gate-b`, `gate-c`, `finalize-lens-plan`, model selection, all parent-only writes, user HITL (Parent-relay). Never runs skill-mapped stages inline unless user explicitly chooses inline recovery via Decision N.
+- **Parent:** Step 0, [turn-loop.md](../SKILL.md#turn-loop), `00-run.md`, `gate-b`, `gate-c`, `finalize-lens-plan`, model selection, all parent-only writes, user HITL (Parent-relay). Never runs skill-mapped stages inline unless user explicitly chooses inline recovery via Decision N.
 - **Subagent:** unpaid stages **inside one skill only**, artifact writes, returning `After signals` + `Blocked / questions for user`. Never crosses skills, never asks user directly, never writes parent-only fields.
 
 ## Skill map
 
 | Skill | Stage ids |
 |-------|-----------|
-| [`my-dev-flow-v3-design`](../my-dev-flow-v3-design/SKILL.md) | `ideation`, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update` |
-| [`my-dev-flow-v3-design-review`](../my-dev-flow-v3-design-review/SKILL.md) | `api-contract-review`, `db-design-review`, `design-review`, `design-verify-phase` |
-| [`my-dev-flow-v3-code`](../my-dev-flow-v3-code/SKILL.md) | `tdd-review`, `build`, `fix-tests` |
-| [`my-dev-flow-v3-review`](../my-dev-flow-v3-review/SKILL.md) | `adversarial`, `quality`, `code-review-phase`, `lens-*`, `merge-findings`, `fix-review` |
-| [`my-dev-flow-v3-test`](../my-dev-flow-v3-test/SKILL.md) | `smoke`, `test-full`, `test-lite` |
-| [`my-dev-flow-v3-merge`](../my-dev-flow-v3-merge/SKILL.md) | `merge` |
+| [`my-dev-flow-v3-design`](../../my-dev-flow-v3-design/SKILL.md) | `ideation`, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update` |
+| [`my-dev-flow-v3-design-review`](../../my-dev-flow-v3-design-review/SKILL.md) | `api-contract-review`, `db-design-review`, `design-review`, `design-verify-phase` |
+| [`my-dev-flow-v3-code`](../../my-dev-flow-v3-code/SKILL.md) | `tdd-review`, `build`, `fix-tests` |
+| [`my-dev-flow-v3-review`](../../my-dev-flow-v3-review/SKILL.md) | `adversarial`, `quality`, `code-review-phase`, `lens-*`, `merge-findings`, `fix-review` |
+| [`my-dev-flow-v3-test`](../../my-dev-flow-v3-test/SKILL.md) | `smoke`, `test-full`, `test-lite` |
+| [`my-dev-flow-v3-merge`](../../my-dev-flow-v3-merge/SKILL.md) | `merge` |
 
 Parent-inline only: Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`.
 Spawn parallel subagents same turn for `api|db` and 2+ `lens-*`.
@@ -25,11 +25,11 @@ Spawn parallel subagents same turn for `api|db` and 2+ `lens-*`.
 
 1. Resolve model/effort via [models.md](models.md) (check `Author families` for reviewers); enforce `high`/`medium`/`low` (block if unavailable).
 2. Output [startup line](models.md#startup-line) to user; pass it in the prompt.
-3. For `build`, `fix-review`, `fix-tests`: include `Owned files`, prerequisite contracts, and `Pre-dispatch baseline` ([step-0.md](step-0.md#build-and-fix-scope-handoff)).
+3. For `build`, `fix-review`, `fix-tests`: include `Owned files`, prerequisite contracts, and `Pre-dispatch baseline` ([step-0.md](../SKILL.md#build-and-fix-scope-handoff)).
 
 ## Prompt contents
 
-Include: (1) skill name + `SKILL.md` path; (2) `.my-docs/workflow/<slug>/`; (3) `00-run.md` snapshot (`Mode`, `Review profile`, `Has`, `Gate B settle gen`, `Status`, `Stale flags`, relevant `Notes`, scope fields); (4) Expected Next + `"continue unpaid stages in this skill only until Hard stop"`; (5) Open 1–2 paths; (6) startup line + [grounding.md](grounding.md); (7) terse output rule (return conclusion, results, signals, and questions only — no fluff or repeated prompt) + [hitl.md](hitl.md) ban + verbatim blocks:
+Include: (1) skill name + `SKILL.md` path; (2) `.my-docs/workflow/<slug>/`; (3) `00-run.md` snapshot (`Mode`, `Review profile`, `Has`, `Gate B settle gen`, `Status`, `Stale flags`, relevant `Notes`, scope fields); (4) Expected Next + `"continue unpaid stages in this skill only until Hard stop"`; (5) Open 1–2 paths; (6) startup line + [grounding.md](../SKILL.md#source-grounding); (7) terse output rule (return conclusion, results, signals, and questions only — no fluff or repeated prompt) + [hitl.md](hitl.md) ban + verbatim blocks:
 
 ```text
 Hard stop — return to parent when any of:
@@ -55,7 +55,7 @@ Stop reason: <parent-only Next | skill-boundary:<next-skill|id> | hitl:<kind> | 
 Blocked / questions for user: <if any — full question text for parent to present>
 ```
 
-On return, execute [After-subagent checklist](turn-loop.md#after-subagent-checklist).
+On return, execute [After-subagent checklist](../SKILL.md#after-subagent-checklist).
 
 ## HITL re-entry
 
@@ -63,5 +63,5 @@ On `hitl:*` or non-empty `Blocked / questions for user`:
 1. Apply non-consent `After signals` only (never invent consent).
 2. Present questions to user.
 3. Stamp `Notes` + `Provenance` on answers ([hitl.md](hitl.md)).
-4. Re-derive Expected Next in [turn-loop.md](turn-loop.md) (do not blindly re-force prior stage).
+4. Re-derive Expected Next in [turn-loop.md](../SKILL.md#turn-loop) (do not blindly re-force prior stage).
 5. Spawn fresh subagent with updated `00-run.md` snapshot.

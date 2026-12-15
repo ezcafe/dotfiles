@@ -16,4 +16,4 @@ These human-readable walkthroughs show how `my-dev-flow-v3` routes real scenario
 | [isolation-spawn-hardstop.md](isolation-spawn-hardstop.md) | How the parent spawns isolated subagents, handles `Blocked / questions for user`, and applies `After signals`. |
 | [anti-patterns.md](anti-patterns.md) | Common mistakes and the exact safe alternative for each. |
 
-Do **not** use legacy v2 timestamp/clock examples as runtime rules—v3 settle generations and [turn-loop.md](../turn-loop.md) govern.
+Do **not** use legacy v2 timestamp/clock examples as runtime rules—v3 settle generations and [turn-loop.md](../../SKILL.md#turn-loop) govern.

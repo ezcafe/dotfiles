@@ -3,44 +3,49 @@ name: my-dev-flow-v3-design
 description: >-
   Ideation/brainstorm → Gate A → skim → Analyze → Grill → Design (Mode full),
   or design-phase bundling Analyze+Grill+Design (Mode simple). Also
-  design-update from review findings. Runs as isolated Task when orchestrated;
-  never AskQuestion for HITL (Parent-relay); hard-stop + Return shape; parent
-  stamps parent-only card fields — hitl (consent/Status/Last stage/Next/verify).
-  Use when run my-dev-flow-v3-design, design-phase, or parent after Step 0 seed.
+  design-update from review findings. Runs as an isolated subagent when
+  orchestrated; never asks the user directly (Parent-relay); returns hard-stop
+  signals so the parent stamps 00-run.md. Use when running my-dev-flow-v3-design,
+  design-phase, or after Step 0 seed.
+compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
+metadata:
+  version: "3.1"
+  spec: "https://agentskills.io"
 ---
 
 # my-dev-flow-v3-design
 
-**Orchestrator SoT:** `../my-dev-flow-v3/` (derive, gates, lenses). Load only the current stage file below.
+**Orchestrator source of truth:** [../my-dev-flow-v3/SKILL.md](../my-dev-flow-v3/SKILL.md) (Step 0, Turn loop, Grounding). Load only the current stage file below.
 
-**Isolation:** When parent orchestrates, this skill runs as one fresh Task. Hard stop / Return shape / skill map SoT = [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md). After Task = [../my-dev-flow-v3/step-0.md](../my-dev-flow-v3/step-0.md) After Task (+ Always §8). Do **not** equate [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md) with map/After (optional narrative only). Continue unpaid stages **in this skill only** until Hard stop (HITL, parent-only Next, skill boundary). Return the spawn **Return shape**. Solo: run directly ([../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md)).
+**Isolation:** When orchestrated, this skill runs in one fresh isolated subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)). Continue unpaid stages inside this skill only until a Hard stop (HITL, parent-only Next, or skill boundary), then return the standard `Return shape`. When running solo, follow [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
-## Solo FIRST
+## Solo entry checks
 
-1. Min card: Mode, profile, Has flags, settle gen on `00-run.md`.  
-2. Unpaid bans: **ideation unpaid** before Gate A / skim / Analyze / Design / `design-phase` (FIRST `blocked — ideation unpaid`); skim FIRST also **unpaid Gate A** → `blocked — Gate A unpaid` ([stages/skim.md](stages/skim.md)); **Grill open** before Design / `design-update` (both Modes — Mode simple mid-open ≡ Grill open ∧ ¬carve — [../my-dev-flow-v3/grill.md](../my-dev-flow-v3/grill.md)); Notes `design-stale` bans Prefer `design-update` + `design-verify-phase` + Isolated / `design-review` (full unsafe-jump set — [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)); design-update unpaid before Isolated / design-review / design-verify (only when Grill closed).  
-3. Parent-only ban: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated = signals only; labeled solo carve after AskQuestion — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md)).  
-4. Derive Next: [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · Prefer SoT [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) · stage index [stages.md](stages.md).  
-5. Solo entry: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md).
+1. Verify `00-run.md` has `Mode`, `Review profile`, `Has` flags, and `Gate B settle gen`.
+2. Enforce prerequisites ([always-on safety checks](../my-dev-flow-v3/SKILL.md#always-on-safety-checks)):
+   - Never run `gate-a`, `skim`, `analyze`, `design`, or `design-phase` while ideation is unpaid (`blocked — ideation unpaid`).
+   - Never run `skim` before `01a-gate-a.md` is `ok` (`blocked — Gate A unpaid`).
+   - Never run `design` or `design-update` while Grill is open ([grill.md](../my-dev-flow-v3/references/grill.md)).
+   - Never run `design-update` while `design-stale` is active.
+3. Derive Next from [SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop) (and local [stages.md](stages.md)).
 
 ## Stages
 
 | Id | File |
 |----|------|
-| brainstorm / ideation | [stages/ideation.md](stages/ideation.md) |
-| gate-a | [stages/gate-a.md](stages/gate-a.md) |
-| skim | [stages/skim.md](stages/skim.md) |
-| analyze | [stages/analyze.md](stages/analyze.md) |
-| grill | [stages/grill.md](stages/grill.md) |
-| design | [stages/design.md](stages/design.md) |
-| design-phase | [stages/design-phase.md](stages/design-phase.md) |
-| design-update | [stages/design-update.md](stages/design-update.md) |
+| `ideation` / brainstorm | [stages/ideation.md](stages/ideation.md) |
+| `gate-a` | [stages/gate-a.md](stages/gate-a.md) |
+| `skim` | [stages/skim.md](stages/skim.md) |
+| `analyze` | [stages/analyze.md](stages/analyze.md) |
+| `grill` | [stages/grill.md](stages/grill.md) |
+| `design` | [stages/design.md](stages/design.md) |
+| `design-phase` | [stages/design-phase.md](stages/design-phase.md) |
+| `design-update` | [stages/design-update.md](stages/design-update.md) |
 
 ## Principles
 
-1. Brainstorm hard-gate before Design ([../my-dev-flow-v3/brainstorm.md](../my-dev-flow-v3/brainstorm.md)).  
-2. **Grill closed** before Design (Mode full / mid-open — Notes `grill-skip` **or** Result `frontier-empty` only). Mode simple cold-start carve may Prefer `design-phase` while Grill unpaid — [../my-dev-flow-v3/grill.md](../my-dev-flow-v3/grill.md).  
-3. Two design options + recommendation.  
-4. After design stages: **Orchestrated Task:** return `proposed Has: …` / Has flip / candidate tiny / `candidate grill-skip` / `candidate ideation-confirmed` **signal** only + Parent-relay — parent writes card Has + Notes via Always §4 ([../my-dev-flow-v3/lenses.md](../my-dev-flow-v3/lenses.md) · [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) · [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)). **Labeled solo:** stamps Notes+provenance after AskQuestion ([../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) · [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md)).  
-5. Never write parent-only card fields — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated Task); labeled solo carve — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md).  
-6. **Grounding:** Follow [source grounding](../my-dev-flow-v3/grounding.md).
+1. **Brainstorm hard-gate:** Confirm shared intent before Design ([brainstorm.md](../my-dev-flow-v3/references/brainstorm.md)).
+2. **Grill closed before Design:** Mode `full` and mid-open `simple` require `frontier-empty` or `grill-skip` + provenance; Mode `simple` cold start may use `design-phase` ([grill.md](../my-dev-flow-v3/references/grill.md)).
+3. **Design clarity:** Provide Option A, Option B, recommendation, and concrete examples in `03-design.md` ([assets/03-design.md](../my-dev-flow-v3/assets/03-design.md)).
+4. **Parent-only fields:** Orchestrated subagents return `proposed Has`, `Has flip detected`, `candidate tiny-contract-tweak`, `candidate grill-skip`, or `candidate ideation-confirmed` signals only ([hitl.md](../my-dev-flow-v3/references/hitl.md)).
+5. **Source grounding:** Follow [SKILL.md — Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).

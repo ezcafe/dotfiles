@@ -1,6 +1,6 @@
 # Gate B — design → Build
 
-Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([turn-loop.md](turn-loop.md)).
+Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([turn-loop.md](../SKILL.md#turn-loop)).
 
 ## Settle generation
 

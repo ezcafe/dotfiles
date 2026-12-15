@@ -3,55 +3,50 @@ name: my-dev-flow-v3-code
 description: >-
   Builds with TDD after Gate B settled. Iron law: no production code without a
   failing test first. Verify gate max 3. Fix failures from test/review. Draft
-  only — no merge. Runs as isolated Task when orchestrated; never AskQuestion
-  for HITL (Parent-relay); hard-stop + Return shape; parent stamps parent-only
-  card fields — hitl (consent/Status/Last stage/Next/verify). Use when run
+  only — no merge. Runs as an isolated subagent when orchestrated; returns
+  hard-stop signals so the parent stamps 00-run.md. Use when running
   my-dev-flow-v3-code or after Gate B.
+compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
+metadata:
+  version: "3.1"
+  spec: "https://agentskills.io"
 ---
 
 # my-dev-flow-v3-code
 
 Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md).
 
-**Isolation:** When parent orchestrates, this skill runs as one fresh Task. Hard stop / Return shape / skill map SoT = [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md). After Task = [../my-dev-flow-v3/step-0.md](../my-dev-flow-v3/step-0.md) After Task (+ Always §8). Do **not** equate [../my-dev-flow-v3/spawn-contract.md](../my-dev-flow-v3/spawn-contract.md) with map/After (optional narrative only). Continue unpaid stages **in this skill only** until Hard stop (e.g. skill boundary / Gate B unpaid → return). Return the spawn **Return shape**. Solo: run directly.
+**Isolation:** When orchestrated, this skill runs in one fresh isolated subagent ([spawn-contract.md](../my-dev-flow-v3/references/spawn-contract.md)). Continue unpaid stages inside this skill only until a Hard stop (for example, Gate B unpaid or skill boundary), then return the standard `Return shape`. When running solo, follow [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
-## Solo FIRST
+## Solo entry checks
 
-1. Min card: Mode, profile, Has flags, Gate B settle gen on `00-run.md`.  
-2. Design clean before Build; unpaid bans: no Build while ¬ Gate B settled / Grill open / ¬ **04a ok** / `design-stale` / `design-backloop` (Build FIRST list — [stages/build.md](stages/build.md)). Post-Build (solo must derive): **missing required api/db** → Prefer `finalize-lens-plan` first (before Smoke **and** before Adv — [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)).  
-3. Parent-only ban: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md) Parent-only (orchestrated = signals only; labeled solo carve after AskQuestion — [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md)).  
-4. Derive Next (solo must derive): Prefer first-match SoT = parent [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) + matching half ([../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) Pre-Build · [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md) Post-Build). Local [stages.md](stages.md) = **negative guards / Smoke-Fix cheat only** — not Prefer Next lookup.  
-5. Solo entry checklist: [../my-dev-flow-v3/hitl.md](../my-dev-flow-v3/hitl.md).
+1. Verify `00-run.md` has `Mode`, `Review profile`, `Has` flags, and `Gate B settle gen`.
+2. Enforce prerequisites: never run `build` unless Design is clean, Grill is closed, `04a ok`, no `design-stale`/`design-backloop`, and Gate B is settled ([stages/build.md](stages/build.md)). Post-Build: `finalize-lens-plan` runs before `smoke` and before `adversarial` when required `api`/`db` is missing ([SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop)).
+3. Derive Next from [SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop). Local [stages.md](stages.md) lists negative guards only.
 
 ## Iron law
 
-```
+```text
 NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
 ```
 
-Red → verify fail → Green minimal → verify pass → Refactor. Delete code written before tests.
+Red → verify fail → minimal Green → verify pass → Refactor. Delete production code written before its failing test.
 
 ## Stages
 
 | Id | File |
 |----|------|
-| tdd-review | [stages/tdd-review.md](stages/tdd-review.md) |
-| build | [stages/build.md](stages/build.md) |
-| fix-tests | [stages/fix-tests.md](stages/fix-tests.md) |
-| clarity-check | [stages/clarity-check.md](stages/clarity-check.md) (stub → [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md)) |
+| `tdd-review` | [stages/tdd-review.md](stages/tdd-review.md) |
+| `build` | [stages/build.md](stages/build.md) |
+| `fix-tests` | [stages/fix-tests.md](stages/fix-tests.md) |
+| `clarity-check` | [../my-dev-flow-v3/SKILL.md#clarity-check](../my-dev-flow-v3/SKILL.md#clarity-check) |
 
-## Prerequisites (Build)
+## Build prerequisites ([gate-b.md](../my-dev-flow-v3/references/gate-b.md))
 
-Design clean; **Gate B settled** ([../my-dev-flow-v3/gate-b.md](../my-dev-flow-v3/gate-b.md)):
+- **Blocking:** `Gate B approved: yes — gen:<N>` + `Provenance: gate-b-approved` matching current `Gate B settle gen`.
+- **Auto:** `Notes` / `Run log` has `gate-b auto — gen:<N>` (Mode `simple` only when `API=DB=auth=no` explicitly; `unknown` ≠ `no`).
+- **Async:** `Build armed: yes — gen:<N>` + `Run log` arm matching current `Gate B settle gen`.
 
-- **blocking:** `Gate B approved` + provenance `gate-b-approved`, gen == current settle gen  
-- **auto:** matching Notes/Run-log `gate-b auto — gen:<N>` (Mode **simple** only when API=no ∧ DB=no ∧ auth/PII/schema=no — explicit `no` only; `unknown` ≠ `no` — [../my-dev-flow-v3/gate-b.md](../my-dev-flow-v3/gate-b.md); **not** implied by Design clean alone)  
-- **async:** **Build armed: yes** + Run-log arm for current settle gen  
+Mode `full` Gate B is always blocking. If not settled, return `Result: blocked — Gate B not settled` (`blocking` / `auto` / `async` / `stale`).
 
-Mode **full** Gate B is always **blocking**. Absence of a matching settle → `Result: blocked — Gate B not settled` (+ subtype `blocking` / `auto` / `async` / `stale`).
-
-Post-Build Prefer / Fix → Smoke: [../my-dev-flow-v3/turn-loop.md](../my-dev-flow-v3/turn-loop.md).
-
-## Grounding
-
-Follow [source grounding](../my-dev-flow-v3/grounding.md).
+Follow [SKILL.md — Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).
