@@ -1,6 +1,6 @@
 # Gate B — design → Build
 
-Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([turn-loop.md](../SKILL.md#turn-loop)).
+Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([SKILL.md — Turn loop](../SKILL.md#turn-loop)).
 
 ## Settle generation
 
@@ -21,12 +21,12 @@ Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`** ([tur
 | Mode / Scope | Tier |
 |--------------|------|
 | `full` | Blocking |
-| `simple` + `API` / `DB` ∈ {`no`, verified `tiny-contract-tweak`} + `auth/PII/schema=no` | Auto (`Has UI` does not block auto) |
-| `simple` + non-tiny `API` or `DB` ∈ {`yes`, `unknown`}, or `auth/PII/schema` ∈ {`yes`, `unknown`} | Blocking (`unknown` ≠ `no`) |
+| `simple` + `API` / `DB` in {`no`, verified `tiny-contract-tweak`} + `auth/PII/schema=no` | Auto (`Has UI` does not block auto) |
+| `simple` + non-tiny `API` or `DB` in {`yes`, `unknown`}, or `auth/PII/schema` in {`yes`, `unknown`} | Blocking (`unknown` ≠ `no`) |
 
 Async-notify: allowed only on Mode `simple` auto when user requests a veto window.
 
-## Parent execution (`gate-b`)
+## Parent execution (`gate-b`) — or `card-ops.py gate-b`
 
 1. **Blocking:** Ask user; on `yes`, write `Gate B approved: yes — gen:<N>` + `Provenance: gate-b-approved` (`user: "<≥12 chars>"`), append `Gate B approved — gen:<N>` to `## Run log`, and set `Gate B settled after backloop: yes` if backloop active.
 2. **Auto:** Verify `simple` + `auth/PII/schema=no` + each of `API`/`DB` is `no` or verified `tiny-contract-tweak`; write `gate-b auto — gen:<N>` to `Notes` and `## Run log`; set `Gate B settled after backloop: yes` if backloop active.

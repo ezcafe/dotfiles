@@ -4,7 +4,7 @@
 
 `build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts tracked in `00-run.md` `Verify attempts`; Decision N on 3rd `verify-fail`).
 
-On `verify-fail`, parent increments `Verify attempts` (+1) on `00-run.md`. On `verify-pass`, parent resets `Verify attempts: 0` and stamps `00-run.md` same turn:
+On `verify-fail`, parent increments `Verify attempts` (+1) on `00-run.md` (or runs `card-ops.py verify <run_dir> --result fail`). On `verify-pass`, parent runs `card-ops.py verify <run_dir> --result pass` (or stamps `00-run.md` same turn):
 - `Last Verify: verify-pass`
 - `Last verify-pass at: <ISO-8601 local timestamp>`
 - `Last verify settle-gen: <current Gate B settle gen>`
@@ -30,12 +30,12 @@ Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` nev
 1. Missing required `api`/`db` → `finalize-lens-plan` first.
 2. Smoke failed → `fix-tests` first (re-smoke only after `fix-tests` `verify-pass`).
 3. Smoke unpaid (no `Smoke-Task` and no user-quoted `docs-only`/`smoke-waive`/`gate-c-test-override` waiver) → `smoke` (`Smoke-Task`).
-4. Tests success + Lenses clean → `merge` (if `merge` ∈ `Gate C approved`) or `gate-c`.
+4. Tests success + Lenses clean → `merge` (if `merge` in `Gate C approved`) or `gate-c`.
 5. Else Decision N: Smoke unpaid → ask user waiver (`docs-only` / `smoke-waive` with quote) vs run `smoke`; `Smoke-Task` set + escape missing → ask escape vs drop to `lite` (never drop/waive without consent).
 
 ## Stale after rebuild or Amend
 
-### Apply stale flags (same turn)
+### Apply stale flags (same turn — or run `card-ops.py stale <run_dir> [--review] [--test]`)
 
 - **`review-stale` (not `skip-review`):** add `review-stale` to `Stale flags`, reset `05-review-log.md` (`Overall Result`, `## Adversarial`, `## Quality`, `## Merged`) → `pending`, reset existing `05-lens-*.md` → `pending`.
 - **`test-stale`:** add `test-stale` to `Stale flags`, reset `06-test-log.md` `Result` → `pending` and `Smoke source` → `pending`.
@@ -50,3 +50,4 @@ Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` nev
 ## Build Gate B check
 
 In `build`, check in order: (1) Design clean → (2) Grill closed → (3) `04a ok` → (4) no `design-stale`/`design-backloop` → (5) Gate B settled (else `Result: blocked — Gate B not settled`).
+*(Note: for `Mode: full` + `Review profile: full`, `Smoke-Task` is required before `adversarial`; for `skip-review`, use `Smoke-Task` + `Notes: smoke-pass` or an explicit user waiver.)*

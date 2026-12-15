@@ -1,6 +1,6 @@
 # Brainstorm — clarify when ambiguous
 
-**Applies to both Mode `full` and Mode `simple`.** Block `gate-a`, `skim`, `analyze`, `design`, and `design-phase` (`blocked — ideation unpaid`) until `00-run.md` `Notes` has `ideation-confirmed` + provenance or `ideation-skip` / `ideation skipped — <reason>` + provenance ([hitl.md](hitl.md)).
+**Applies to both Mode `full` and Mode `simple`.** Block `gate-a`, `skim`, `analyze`, `design`, and `design-phase` (`blocked — ideation unpaid`) until `00-run.md` `Notes` has `ideation-confirmed` + provenance or `ideation-skip` + provenance ([hitl.md](hitl.md)).
 
 ## Skip asking when intent is already clear
 
@@ -16,5 +16,6 @@
 
 1. First message: offer skip (`"just start"` → `ideation-skip` + provenance, never bare `"Done"`), state significant technical choices in 1 line, ask 1 open question about a real workflow moment (no option menus).
 2. Before asking confirmation: play back goal, scope, success condition, preserved behavior; list load-bearing assumptions and open decisions separately; re-confirm on corrections.
-3. Size work: quick task, small change, or project (`01-idea.md`: goals, non-goals, anti-goals, constraints).
-4. Hand-off once paid: Mode `full` → `gate-a` → `skim` → `analyze` → `grill` → `design`; Mode `simple` → `design-phase` ([grill.md](grill.md)).
+3. Push back on unrequested scope: for vague or broad requests, propose the smallest version that does the core job and flag unrequested options, config knobs, or "for later" flexibility to drop unless the user confirms the need.
+4. Size work: quick task, small change, or project (`01-idea.md`: goals, non-goals, anti-goals, constraints).
+5. Hand-off once paid: Mode `full` → `gate-a` → `skim` → `analyze` → `grill` → `design`; Mode `simple` → `design-phase` ([grill.md](grill.md)).

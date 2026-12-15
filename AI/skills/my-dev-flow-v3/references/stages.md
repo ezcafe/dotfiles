@@ -1,6 +1,6 @@
 # Stage index
 
-Progress: ≤5 terse lines + artifact path per step (conclusion and next action only); append 1 event line to `00-run.md` `## Run log` ([turn-loop.md](../SKILL.md#after-subagent-checklist)).
+Progress: ≤5 terse lines + artifact path per step (conclusion and next action only); append 1 event line to `00-run.md` `## Run log` ([SKILL.md — After-subagent checklist](../SKILL.md#after-subagent-checklist)).
 
 ## Status vs stage
 
@@ -9,7 +9,7 @@ Progress: ≤5 terse lines + artifact path per step (conclusion and next action 
 | `Status` | `running` \| `paused` \| `stopped` \| `done` | Lifecycle |
 | `Last stage` / `Next` | Stage ids (`ideation`…`merge`, `gate-b`, `gate-c`, `finalize-lens-plan`) | Pipeline position |
 
-- `done`: only after `merge` `Result: success` + `candidate Status: done` + `merge` ∈ `Gate C approved` ([hitl.md](hitl.md)).
+- `done`: only after `merge` `Result: success` + `candidate Status: done` + `merge` in `Gate C approved` ([hitl.md](hitl.md)).
 - `paused`: partial Gate C (e.g. PR-only) or `waiting — …`. Abort → `stopped`.
 
 ## Happy path
@@ -51,12 +51,12 @@ flowchart LR
 
 - `simple` + `full`
 - `full` + `skip-review`
-- `skip-review` when any of `UI`, `API`, `DB`, `auth/PII/schema` ∈ {`yes`, `unknown`} (`Has UI` blocks `skip-review` only; Gate B auto checks `API`/`DB`/`auth` only)
+- `skip-review` when any of `UI`, `API`, `DB`, `auth/PII/schema` is `yes` or `unknown` (`Has UI` blocks `skip-review` only; Gate B auto checks `API`/`DB`/`auth` only)
 
 ## Pipeline order
 
 - **Mode `full`:** Step 0 → `ideation` (if ambiguous) → `gate-a` → `skim` → `analyze` → `grill` → `design` → Isolated API∥DB → `design-review` → optional `tdd-review` → `gate-b` (blocking) → `build` → Post-Build → `gate-c` → `merge` → `done`.
-- **Mode `simple`:** Step 0 → `ideation` (if ambiguous) → `design-phase` → `design-verify-phase` → optional `tdd-review` → `gate-b` (auto iff `auth=no` and `API`/`DB` ∈ {`no`, verified `tiny-contract-tweak`}) → `build` → Post-Build → `gate-c` → `merge` → `done`.
+- **Mode `simple`:** Step 0 → `ideation` (if ambiguous) → `design-phase` → `design-verify-phase` → optional `tdd-review` → `gate-b` (auto iff `auth=no` and `API`/`DB` are `no` or verified `tiny-contract-tweak`) → `build` → Post-Build → `gate-c` → `merge` → `done`.
 
 ## Slug, cheap path, calibration
 

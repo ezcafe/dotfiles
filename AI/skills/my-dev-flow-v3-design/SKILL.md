@@ -27,7 +27,7 @@ metadata:
    - Never run `skim` before `01a-gate-a.md` is `ok` (`blocked — Gate A unpaid`).
    - Never run `design` or `design-update` while Grill is open ([grill.md](../my-dev-flow-v3/references/grill.md)).
    - Never run `design-update` while `design-stale` is active.
-3. Derive Next from [SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop) (and local [stages.md](stages.md)).
+3. Derive Next from [SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop).
 
 ## Stages
 
@@ -46,6 +46,6 @@ metadata:
 
 1. **Brainstorm hard-gate:** Confirm shared intent before Design ([brainstorm.md](../my-dev-flow-v3/references/brainstorm.md)).
 2. **Grill closed before Design:** Mode `full` and mid-open `simple` require `frontier-empty` or `grill-skip` + provenance; Mode `simple` cold start may use `design-phase` ([grill.md](../my-dev-flow-v3/references/grill.md)).
-3. **Design clarity:** Provide Option A, Option B, recommendation, and concrete examples in `03-design.md` ([assets/03-design.md](../my-dev-flow-v3/assets/03-design.md)).
+3. **Design clarity:** Provide Option A (Reuse / Smallest Complete Change from the [03-design.md](../my-dev-flow-v3/assets/03-design.md#necessity--reuse-check) ladder), Option B (or `N/A` when trivial), recommendation, never-cut safety floor, and concrete examples in `03-design.md` ([assets/03-design.md](../my-dev-flow-v3/assets/03-design.md)).
 4. **Parent-only fields:** Orchestrated subagents return `proposed Has`, `Has flip detected`, `candidate tiny-contract-tweak`, `candidate grill-skip`, or `candidate ideation-confirmed` signals only ([hitl.md](../my-dev-flow-v3/references/hitl.md)).
 5. **Source grounding:** Follow [SKILL.md — Source grounding](../my-dev-flow-v3/SKILL.md#source-grounding).

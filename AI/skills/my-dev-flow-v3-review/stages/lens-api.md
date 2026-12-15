@@ -2,7 +2,7 @@
 
 **Stage id:** `lens-api`  
 **Skills:** `{api-and-interface-design}/SKILL.md` (+ `reference.md` when useful)  
-**When:** Lens plan includes **api** (auto-added when Has API ∈ {yes, unknown} **unless** Notes `tiny-contract-tweak` — `{my-dev-flow-v3}/lenses.md`).  
+**When:** `Lens plan` includes **api** (auto-added when `Has API` is `yes` or `unknown` unless `Notes: tiny-contract-tweak` — [lenses.md](../../my-dev-flow-v3/references/lenses.md)).  
 **Task description:** `API contract lens`
 
 **Task prompt:**
@@ -10,7 +10,7 @@
 ```
 You are a Senior Verifier for my-dev-flow-v3-review API Contract Review. Fresh context only. You run in parallel with other lenses when present — write ONLY 05-lens-api.md; do not edit 05-review-log.md or other lens files. Do not fix code.
 
-<Paste card snapshot and stage context from {my-dev-flow-v3}/turn-loop.md for lens-api>
+<Paste card snapshot and stage context from SKILL.md#turn-loop for lens-api>
 
 Read {api-and-interface-design}/SKILL.md (and reference.md if needed).
 Also read 03-design.md API/DB contracts and the draft route/handler/validator/schema files.
@@ -33,8 +33,4 @@ Return FIRST LINE exactly: Result: clean | needs fix
 Then path to 05-lens-api.md.
 ```
 
-**After:** Return FIRST LINE Result only. Wait siblings (plan 2+) before Hard stop when parent launched parallel. **Hard stop** — do **not** Prefer Next / write card fields. Parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [lenses-overview.md](lenses-overview.md) · [lenses.md](../../my-dev-flow-v3/references/lenses.md)).
-
-### Ban-when
-
-Shared table — [lenses-overview.md](lenses-overview.md) Ban-when.
+**After:** Return first-line `Result: clean | needs fix` and artifact path only — **Hard stop**; do **not** choose Next or write parent-only card fields. Parent re-derives ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop) · [lenses-overview.md](lenses-overview.md)).

@@ -1,15 +1,15 @@
 # Fix-tests
 
-Fix smoke-fail / test-fail. Prefer this stage **before** Prefer re-smoke / re-test ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)). Verify gate max 3 — [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/references/verify.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md).
+Fix `smoke-fail` or `fail` findings from `06-test-log.md`. Always run `fix-tests` **before** re-running `smoke` or `test-*` ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop)). Verify gate max 3 — [verify.md](../../my-dev-flow-v3/references/verify.md) · [hitl.md](../../my-dev-flow-v3/references/hitl.md).
+
+## Do
+
+1. Before editing, search every caller of any function you touch; fix the root cause once in shared code rather than patching a single call site (within `Owned files`; escalate out-of-scope edits).
+2. Keep error handling, trust-boundary validation, security, and accessibility intact when moving or merging code; never weaken a check without independent evidence of a check defect ([verify.md](../../my-dev-flow-v3/references/verify.md#acceptance-evidence)).
+3. Use the shortest readable fix; mark any deliberate limit with `shortcut: <the limit>, <when to upgrade>`.
 
 ## After
 
-Return `Result: verify-pass` \| `verify-fail` only — **Hard stop** — do **not** Prefer Next / cross skill / write card fields. Never stage-clear lifecycle Notes — return `candidate clear review-stale` only when skip-review clear applies. **Orchestrated:** parent stamps `Last Verify` / `Last verify-pass at` / `Last verify settle-gen` from Result; parent clears lifecycle Notes from candidates. **Labeled solo:** stamps verify fields / clears lifecycle when acting as orchestrator ([../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/references/verify.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) Always §8). Parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
-
-### Ban-when (Task / solo cheat — not Prefer Next lookup)
-
-| Ban when | Do not Prefer |
-|----------|---------------|
-| verify-pass ∧ **missing required api/db** | Prefer-re-smoke / unpaid `smoke` / Adv — Prefer `finalize-lens-plan` (**parent**) |
-| Smoke fail unpaid ∧ Last ≠ `fix-tests` + verify-pass | Prefer-re-smoke / unpaid `test-*` — Prefer `fix-tests` first (**parent**) |
-| stay on `fix-tests` after verify-pass | continue — parent re-derives |
+Return `Result: verify-pass` | `verify-fail` + `Skipped / Risks: <1–2 lines: anything skipped/unchecked and remaining risk, or none>` only — **Hard stop** — do **not** choose Next, cross skills, or write parent-only fields on `00-run.md`.
+- **Orchestrated:** parent stamps verify fields (`card-ops.py verify`) and re-derives next stage (`finalize-lens-plan` if missing required `api`/`db`, else `smoke` or `test-*`).
+- **Solo runner:** stamps verify fields when acting as orchestrator, then re-derives ([hitl.md](../../my-dev-flow-v3/references/hitl.md) · [verify.md](../../my-dev-flow-v3/references/verify.md)).

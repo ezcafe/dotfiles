@@ -1,0 +1,154 @@
+"""Unit tests for my-dev-flow-v3 scripts/card-ops.py."""
+
+import argparse
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+
+def load_mod(name: str, filename: str):
+    path = pathlib.Path(__file__).with_name(filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+card_ops = load_mod("card_ops", "card-ops.py")
+next_step = load_mod("next_step", "next-step.py")
+
+
+class CardOpsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.run_dir = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cmd(self, argv: list[str]):
+        parser = card_ops.build_parser()
+        args = parser.parse_args(argv)
+        return args.func(args)
+
+    def test_seed_gate_b_verify_and_validate_clean(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-demo",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Fix rounding bug in tax helper",
+        ])
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "design-phase")
+        self.assertEqual(res["validation_errors"], [])
+
+        # Complete design + design review, then auto-settle Gate B
+        (self.run_dir / "03-design.md").write_text("# Design\n\n**Result:** done\n", encoding="utf-8")
+        (self.run_dir / "03a-design-review-log.md").write_text("# DR\n\n**Result:** clean\n", encoding="utf-8")
+        (self.run_dir / "04-tasks.md").write_text("# Tasks\n\n## Planned tests\n\nN/A\n", encoding="utf-8")
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        lines = card_ops.add_note_token(lines, "grill-skip")
+        lines = card_ops.add_provenance(lines, "grill-skip", 'user: "Skip grill for small bugfix"')
+        card_ops.write_lines(self.run_dir / "00-run.md", lines)
+
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+
+        # Verify fail increments attempts, verify pass stamps ISO timestamp and settle-gen
+        self.run_cmd(["verify", str(self.run_dir), "--result", "fail"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Verify attempts"), "1")
+
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass"])
+        res_post = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_post["phase"], "post-build")
+        self.assertEqual(res_post["next"], "code-review-phase")
+        self.assertEqual(res_post["validation_errors"], [])
+
+    def test_has_flip_bumps_gen_drops_skip_review_and_resets_03a(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-skip",
+            "--mode",
+            "simple",
+            "--profile",
+            "skip-review",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Update copy in footer",
+        ])
+        (self.run_dir / "03a-design-review-log.md").write_text("# DR\n\n**Result:** clean\n", encoding="utf-8")
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+
+        out = self.run_cmd(["has-flip", str(self.run_dir), "--api", "yes"])
+        self.assertEqual(out["flipped_yes"], ["api"])
+
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Review profile"), "lite")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settle gen"), "1")
+        self.assertNotIn("gate-b auto", (card_ops.get_field(lines, "Notes") or "").lower())
+        self.assertEqual(next_step.first_result(self.run_dir / "03a-design-review-log.md"), "pending")
+
+    def test_stale_backloop_upgrade_and_parallel(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-full",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Add helper",
+        ])
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n**Overall Result:** clean\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n",
+            encoding="utf-8",
+        )
+        (self.run_dir / "06-test-log.md").write_text(
+            "# Test\n\n**Result:** success\n**Smoke source:** Smoke-Task\n",
+            encoding="utf-8",
+        )
+        self.run_cmd(["stale", str(self.run_dir), "--review", "--test"])
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Adversarial"), "pending")
+        self.assertEqual(next_step.first_result(self.run_dir / "06-test-log.md"), "pending")
+        self.assertEqual(next_step.field_in_file(self.run_dir / "06-test-log.md", "Smoke source"), "pending")
+
+        self.run_cmd(["parallel", str(self.run_dir), "--set", "api-contract-review,db-design-review"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Wait — pending parallel")
+        self.run_cmd(["parallel", str(self.run_dir), "--done", "api-contract-review"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["pending_parallel"], ["db-design-review"])
+        self.run_cmd(["parallel", str(self.run_dir), "--done", "db-design-review"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Pending parallel"), "none")
+
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "full"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Mode"), "full")
+        self.assertIn("design-stale", card_ops.get_field(lines, "Stale flags") or "")
+
+        self.run_cmd(["backloop", str(self.run_dir)])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertIn("design-backloop", card_ops.get_field(lines, "Stale flags") or "")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settled after backloop"), "no")
+
+
+if __name__ == "__main__":
+    unittest.main()

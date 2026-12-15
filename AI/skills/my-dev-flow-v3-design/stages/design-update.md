@@ -1,19 +1,16 @@
 # Design-update
 
-Rewrite design from review findings. Parent Prefer this stage when **Grill closed** **and** **design-update unpaid** (any `03a*` **`needs update`** **or** **backloop rewrite unpaid**) — before Isolated / design-review / design-verify. While **Grill open** → Prefer `grill` first ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md)).
+Rewrite design from review findings. Run when **Grill is closed** and **design-update is unpaid** (any `03a*` is `needs update`, or `design-backloop` is active without a matching `design-update — settle-gen:<N>` entry in `## Run log`) — before Isolated reviews, `design-review`, or `design-verify-phase`. While **Grill is open**, route to `grill` first ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop) · [design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md)).
 
 ## FIRST
 
-1. Notes `design-stale` → `Result: blocked — design-stale` (unsafe-jump — Prefer **Grill open** → `grill` first, then Mode-full `design` + `03` rewrite — [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
-2. **Grill open** → `Result: blocked — Grill open` (Prefer `grill` first — before `design-update` under Notes `design-backloop` / `needs update` — [../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/references/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
+1. `design-stale` active → `Result: blocked — design-stale` (route to `grill` if open, then Mode-full `design` rewrite).
+2. **Grill open** → `Result: blocked — Grill open` (route to `grill` first — [grill.md](../../my-dev-flow-v3/references/grill.md)).
 3. Else proceed.
 
-When findings change the recommended approach, reassess the [design pattern choice](../../my-dev-flow-v3/assets/03-design.md#recommendation) in `03-design.md` and update its concrete examples so the design stays clear for human review.
+When findings change the recommended approach, re-check the [Necessity & reuse check](../../my-dev-flow-v3/assets/03-design.md#necessity--reuse-check), reassess the [design pattern choice](../../my-dev-flow-v3/assets/03-design.md#recommendation) in `03-design.md` (preserving the **Never-cut floor**), and update its concrete examples so the design stays clear for human review.
 
 ## After
 
-**Orchestrated Task:** return `proposed Has: …` / `Has flip detected` / `candidate tiny-contract-tweak` only + Parent-relay — parent writes card Has + Notes via Always §4. **Labeled solo:** stamps Notes+provenance after AskQuestion; applies Has when acting as orchestrator ([../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/lenses.md](../../my-dev-flow-v3/references/lenses.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
-
-**Hard stop** after Result — do **not** Prefer Next / write card fields. Parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
-
-**After (parent / labeled solo as orchestrator):** same-turn Run-log `design-update — settle-gen:<N>` (pays **backloop rewrite**) **and** set **ALL** `03a*` → **`pending`** — then re-derive ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) Always §8).
+- **Orchestrated subagent:** return `proposed Has: …`, `Has flip detected`, or `candidate tiny-contract-tweak` only + Parent-relay — never write parent-only fields on `00-run.md`. **Hard stop** after Result; parent re-derives ([hitl.md](../../my-dev-flow-v3/references/hitl.md) · [lenses.md](../../my-dev-flow-v3/references/lenses.md)).
+- **Parent (or solo runner as orchestrator):** same turn, run `card-ops.py design-update-done <run_dir>` (appends `- **HH:MM** · design-update — settle-gen:<N>` to `## Run log` and sets **all** `03a*` → `pending`), then re-derive.

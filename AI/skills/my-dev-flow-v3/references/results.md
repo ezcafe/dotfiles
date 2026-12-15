@@ -14,7 +14,7 @@ Advance only on **paid** tokens. Parent updates `00-run.md` (`Last stage`, `Next
 | `03-design.md` | Missing, `pending` | `done` | `design-phase` stamps `done` only when `02`+`03`+`04` exist + Grill closed. |
 | `03a-design-review-log.md` | Missing, `pending`, `needs update` | `clean` | `needs update` → `design-update`. |
 | `03a-api-*` / `03a-db-*` | Missing, `pending`, `needs update` | `clean`, or `skipped` (`Has=no` or `tiny-contract-tweak`) | Never create empty `skipped` files; `unknown` ≠ skip. |
-| `04a-tdd-test-review.md` | Missing, `pending`, `needs more tests` (when `04` has Planned tests) | `clean`, `Notes: 04a skipped` + provenance, or no Planned tests | `needs more tests` blocks `gate-b`/`build`. |
+| `04a-tdd-test-review.md` | Missing, `pending`, `needs more tests` (when `04` has Planned tests) | `clean`, `Notes: 04a-skipped` + provenance, or no Planned tests | `needs more tests` blocks `gate-b`/`build`. |
 
 ## Post-Build
 

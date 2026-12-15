@@ -1,38 +1,32 @@
 # Design-verify-phase (Mode simple)
 
 **Stage id:** `design-verify-phase`  
-**When:** Mode **simple**. One Task replaces isolated API/DB Prefer stages + general design-review. Mode **full** uses `api-contract-review` / `db-design-review` / `design-review` instead. Isolated write duty when Has API/DB ∈ {yes, unknown} ∧ ¬tiny — same as Mode-full Isolated Prefer.  
-**Skills:** same checklists as Isolated + general design-review; fold light API/DB only when Notes `tiny-contract-tweak` ([../../my-dev-flow-v3/lenses.md](../../my-dev-flow-v3/references/lenses.md)).
+**When:** Mode `simple`. One subagent replaces isolated API/DB stages plus general `design-review`. Mode `full` uses `api-contract-review`, `db-design-review`, and `design-review` instead.  
+**Skills:** same checklists as Isolated + general `design-review`; fold light API/DB checks inline only when `Notes: tiny-contract-tweak` ([lenses.md](../../my-dev-flow-v3/references/lenses.md)).
 
-**Done when:** Overall `03a-design-review-log.md` Result **`clean`** only (for advance / Design clean / Verify clean). Writing **`needs update`** is **allowed** ≠ Done — unpaid under **design-update unpaid** ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [design-review.md](design-review.md) · [../../my-dev-flow-v3/results.md](../../my-dev-flow-v3/references/results.md)).
+**Done when:** overall `03a-design-review-log.md` Result is **`clean`** and required Isolated reviews are paid (`clean` or `skipped`). Writing `needs update` is allowed (unpaid under **design-update unpaid** — [SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop) · [results.md](../../my-dev-flow-v3/references/results.md)).
 
 | Has / Notes | Isolated write duty |
 |-------------|---------------------|
-| Has API ∈ {**yes**, **unknown**} and Notes ≠ `tiny-contract-tweak` | **Must** write `03a-api-contract-review.md` with Result **`clean`** \| **`needs update`**. Missing file ≠ skipped. |
-| Has DB ∈ {**yes**, **unknown**} and Notes ≠ `tiny-contract-tweak` | **Must** write `03a-db-design-review.md` with Result **`clean`** \| **`needs update`**. Missing file ≠ skipped. |
-| Has API/DB = **no**, or Notes `tiny-contract-tweak` | **Notes-skip only** — do **not** invent empty Isolated files. Treat that surface as **`skipped`** for overall clean. (`unknown` ≠ skip.) |
+| `Has API` is `yes` or `unknown` (no `tiny-contract-tweak`) | **Must** write `03a-api-contract-review.md` with Result `clean` or `needs update`. Missing file is not `skipped`. |
+| `Has DB` is `yes` or `unknown` (no `tiny-contract-tweak`) | **Must** write `03a-db-design-review.md` with Result `clean` or `needs update`. Missing file is not `skipped`. |
+| `Has API`/`DB` = `no`, or `Notes: tiny-contract-tweak` | Skip writing an empty file — treat that surface as `skipped`. (`unknown` cannot skip.) |
 
-**Design clean / Verify clean** (Mode simple ≡): overall **`clean`** **and** required Isolated paid (`clean`\|`skipped`). This stage **pays** required Isolated when Has ∈ {yes, unknown} (not tiny) — never launch Isolated Prefer stages under Mode simple ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
-
-**Allowed Results** (FIRST LINE of overall `03a-design-review-log.md`): `clean` \| `needs update` \| `pending` — **Advance-on-clean** (Done when = `clean` only); writing **`needs update`** allowed ≠ Done — Hard stop; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
+Never launch standalone Isolated stages under Mode `simple`.
 
 ## FIRST
 
-1. ¬ **Design present** → `Result: blocked — Design not present` — **Hard stop**; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
-2. **Grill open** → `Result: blocked — Grill open` (fail-closed — do **not** launch while Grill unsettled; Mid-task Grill soft-fail Major below may remain) ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/references/grill.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) unsafe jumps).  
-3. Notes `design-stale` → `Result: blocked — design-stale` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) unsafe jumps).  
-4. **design-update unpaid** → `Result: blocked — design-update unpaid` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
+1. **Design not present** → `Result: blocked — Design not present` — **Hard stop** ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop)).
+2. **Grill open** → `Result: blocked — Grill open` ([grill.md](../../my-dev-flow-v3/references/grill.md)).
+3. `design-stale` active → `Result: blocked — design-stale`.
+4. **Design update unpaid** → `Result: blocked — design-update unpaid`.
 5. Else proceed.
 
-**Task duties (summary):**
+**Duties:**
+1. Read `00-run.md` (`Has` flags), `01-idea.md`, `02-analysis.md` / `02b-grill.md` if present, `03-design.md`, `04-tasks.md`, and `02-skim.md` if present.
+2. Write `03a-api-contract-review.md` and/or `03a-db-design-review.md` when required (`yes` or `unknown`, not `tiny-contract-tweak`).
+3. Always write overall `03a-design-review-log.md`. Mark overall `clean` only when there are zero Critical/Major findings and required API/DB files are `clean` (or `skipped`).
+4. Enforce Grill bar: fail Major if Grill or Build-critical frontier is still open ([grill.md](../../my-dev-flow-v3/references/grill.md)).
+5. Return first line: `Result: clean | needs update` + paths to `03a*` files written.
 
-1. Read `00-run` (Has flags), `01-idea`, `02-analysis` / `02b` if present, `03-design`, `04-tasks`, skim if present.  
-2. If Has API ∈ {yes, unknown} (not tiny): write Isolated API file + Result. If Has API no or tiny: Notes-skip only.  
-3. If Has DB ∈ {yes, unknown} (not tiny): write Isolated DB file + Result. If Has DB no or tiny: Notes-skip only.  
-4. Always write overall `03a-design-review-log.md`. Overall **clean** only if zero Critical/Major **and** API/DB **`clean`\|`skipped`** when required.  
-5. Grill bar (Mode simple = Mode full): fail Major if Grill open / Build-critical frontier open ([../../my-dev-flow-v3/grill.md](../../my-dev-flow-v3/references/grill.md)).  
-6. Return FIRST LINE: `Result: clean | needs update` + paths to `03a*` written.
-
-**After:** Return Result → **Hard stop** — do **not** Prefer Next. Parent bumps Round / pays Run-log after `design-update` Task complete / re-derives ([../../my-dev-flow-v3/design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) Always §8 · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)). Not a Pre-Build duty after this stage.
-
-Never write Gate B consent.
+**After:** Return Result → **Hard stop** — do **not** choose Next or write Gate B consent. Parent re-derives ([design-backloop.md](../../my-dev-flow-v3/references/design-backloop.md)).

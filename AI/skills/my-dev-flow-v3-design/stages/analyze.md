@@ -2,9 +2,9 @@
 
 ## FIRST
 
-1. **ideation unpaid** → `Result: blocked — ideation unpaid` (paid = Notes `ideation-confirmed` + provenance **or** Notes `ideation-skip` / preferred `ideation skipped — <reason>` + provenance — [../../my-dev-flow-v3/brainstorm.md](../../my-dev-flow-v3/references/brainstorm.md) · [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).  
+1. **Ideation unpaid** → `Result: blocked — ideation unpaid` ([brainstorm.md](../../my-dev-flow-v3/references/brainstorm.md) · [SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop)).
 2. Else proceed.
 
-Write `02-analysis.md` (Result **`done`**): context, verified **Codebase facts** (so `grill` does not re-ask them), risks, and **Open questions** grouped by parent/child dependency for `grill`. Do not Design yet.
+Write `02-analysis.md` (`Result: done`) following [assets/02-analysis.md](../../my-dev-flow-v3/assets/02-analysis.md): context, **Existing reuse candidates** (codebase helpers/patterns, stdlib/platform, installed deps), **Reach (blast radius)** (callers, tests, fixtures, config, exports), **User & data breakage** (data destroyed/exposed, broken callers), risks, and **Open questions** grouped by parent/child dependency for `grill`. Do not design yet.
 
-**Analyze paid** after this stage: file exists **and** Result `done` ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/results.md](../../my-dev-flow-v3/references/results.md)).
+Analyze is paid when `02-analysis.md` exists and `Result: done` ([results.md](../../my-dev-flow-v3/references/results.md)).

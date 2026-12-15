@@ -23,6 +23,7 @@
 3. **Filter to high-impact frontier only:**
    - **Dependency rule:** put a node in `[frontier]` **only** when all of its parent/prerequisite nodes are settled. Never ask a child question in the same round as the parent decision it depends on.
    - **Ask only when necessary:** prompt **only** for high-impact, irreversible, or conflicting product/architecture choices that cannot be derived from code/docs. For routine implementation details with a clear standard default, pick the default, tag it `[auto-default]`, record it in `## Material decisions`, and skip prompting.
+   - **Challenge unrequested scope:** if an option, abstraction, config flag, or "for later" flexibility was not requested and is not required for the core job, propose dropping it (`[frontier]` if user-facing, or `[auto-default]` drop if internal) rather than silently designing it in.
    - On conflicting answers or specs (intent/scope/acceptance/behavior), quote both and ask which governs.
    - If no `[frontier]` or `[blocked-by]` nodes remain, record settled choices and close with `Result: frontier-empty` without prompting.
 4. **Log & carry forward:**

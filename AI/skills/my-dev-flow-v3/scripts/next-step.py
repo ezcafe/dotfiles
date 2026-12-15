@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic read-only state router for my-dev-flow-v3 workflow runs."""
+"""Deterministic read-only state router and card validator for my-dev-flow-v3."""
 
 from __future__ import annotations
 
@@ -43,6 +43,19 @@ SKILL_MAP = {
 }
 
 ALL_LENS_IDS = {"api", "db", "security", "perf", "memory"}
+VALID_MODES = {"simple", "full"}
+VALID_PROFILES = {"full", "lite", "skip-review"}
+VALID_HAS = {"yes", "no", "unknown"}
+VALID_STATUSES = {"running", "paused", "stopped", "done"}
+
+
+def clean_token(raw: str, *, lower: bool = True) -> str:
+    val = re.sub(r"<!--.*?-->", "", raw).strip()
+    if len(val) >= 2 and val.startswith("`") and val.endswith("`"):
+        val = val[1:-1].strip()
+    if "|" in val:
+        return "pending"
+    return val.lower() if lower else val
 
 
 def parse_card(text: str) -> tuple[dict[str, str], list[str]]:
@@ -92,11 +105,7 @@ def first_result(path: pathlib.Path, heading: str | None = None) -> str | None:
     m = re.search(r"^\*\*Result:\*\*\s*(.+)$", text, re.M | re.I)
     if not m:
         return None
-    val = m.group(1).strip().lower()
-    # Ignore unedited template choice lists like "pending | clean | needs fix"
-    if "|" in val:
-        return "pending"
-    return val
+    return clean_token(m.group(1), lower=True)
 
 
 def field_in_file(path: pathlib.Path, label: str) -> str | None:
@@ -105,10 +114,7 @@ def field_in_file(path: pathlib.Path, label: str) -> str | None:
     m = re.search(rf"^\*\*{re.escape(label)}:\*\*\s*(.+)$", path.read_text(encoding="utf-8"), re.M | re.I)
     if not m:
         return None
-    val = m.group(1).strip()
-    if "|" in val:
-        return "pending"
-    return val
+    return clean_token(m.group(1), lower=False)
 
 
 def has_planned_tests(path: pathlib.Path) -> bool:
@@ -134,13 +140,14 @@ def has_planned_tests(path: pathlib.Path) -> bool:
 
 
 def parse_tokens(raw: str) -> set[str]:
-    if not raw or raw.lower() == "none":
+    if not raw:
         return set()
-    return {t.strip().lower() for t in re.split(r"[,|]", raw) if t.strip()}
+    tokens = {t.strip().lower() for t in re.split(r"[,|]", raw) if t.strip()}
+    return {t for t in tokens if t not in {"none", "n/a", "-"}}
 
 
 def parse_lens_plan(raw: str) -> list[str]:
-    if not raw or raw.strip().lower() == "none":
+    if not raw or raw.strip().lower() in {"none", "n/a"}:
         return []
     return [t.strip().lower() for t in re.split(r"[,|\s]+", raw) if t.strip().lower() in ALL_LENS_IDS]
 
@@ -149,7 +156,7 @@ def active_stale_flags(fields: dict[str, str]) -> set[str]:
     stale = parse_tokens(fields.get("stale flags", ""))
     notes = fields.get("notes", "").lower()
     for flag in ("design-stale", "design-backloop", "review-stale", "test-stale"):
-        if flag in notes:
+        if re.search(rf"(?<![a-z0-9-]){re.escape(flag)}(?![a-z0-9-])", notes):
             stale.add(flag)
     return stale
 
@@ -157,6 +164,20 @@ def active_stale_flags(fields: dict[str, str]) -> set[str]:
 def has_note(fields: dict[str, str], prefix: str) -> bool:
     notes = fields.get("notes", "").lower()
     return bool(re.search(rf"(?<![a-z0-9-]){re.escape(prefix.lower())}(?![a-z0-9-])", notes))
+
+
+def has_note_with_alias(
+    fields: dict[str, str], canonical: str, legacy_aliases: tuple[str, ...], warnings: list[str]
+) -> bool:
+    if has_note(fields, canonical):
+        return True
+    for alias in legacy_aliases:
+        if has_note(fields, alias):
+            msg = f"Legacy note token '{alias}' used; prefer canonical '{canonical}'"
+            if msg not in warnings:
+                warnings.append(msg)
+            return True
+    return False
 
 
 def has_provenance(fields: dict[str, str], key: str) -> bool:
@@ -168,14 +189,13 @@ def is_paused_wait(fields: dict[str, str]) -> bool:
     if fields.get("status", "").lower() != "paused":
         return False
     armed = fields.get("build armed", "").lower()
-    if armed and armed not in {"none", "yes"} and not armed.startswith("yes"):
-        return True
-    if "async" in armed and "yes" not in armed:
+    if any(tok in armed for tok in ("async", "pending", "waiting")) and not armed.startswith("yes"):
         return True
     gate_c = parse_tokens(fields.get("gate c approved", ""))
     if gate_c and "merge" not in gate_c:
         return True
-    if "waiting —" in fields.get("notes", "").lower() or "waiting -" in fields.get("notes", "").lower():
+    notes = fields.get("notes", "").lower()
+    if "waiting —" in notes or "waiting -" in notes:
         return True
     return False
 
@@ -184,10 +204,12 @@ def is_gate_b_settled(fields: dict[str, str], run_log: list[str], gen: int) -> b
     gen_tag = f"gen:{gen}"
     gate_b = fields.get("gate b approved", "").lower()
     if gate_b.startswith("yes") and has_provenance(fields, "gate-b-approved"):
-        if gen_tag in gate_b or f"gen:{gen}" in " ".join(run_log).lower():
+        if gen_tag in gate_b or gen_tag in " ".join(run_log).lower():
             return True
     armed = fields.get("build armed", "").lower()
-    if armed.startswith("yes") and (gen_tag in armed or any(gen_tag in l.lower() and "arm" in l.lower() for l in run_log)):
+    if armed.startswith("yes") and (
+        gen_tag in armed or any(gen_tag in l.lower() and "arm" in l.lower() for l in run_log)
+    ):
         return True
     notes = fields.get("notes", "").lower()
     auto_tok = f"gate-b auto — {gen_tag}"
@@ -207,6 +229,97 @@ def skill_for(stage: str) -> str:
     return SKILL_MAP.get(stage, "none")
 
 
+def is_merge_succeeded(fields: dict[str, str], run_log: list[str]) -> bool:
+    if fields.get("status", "").lower() == "done":
+        return True
+    if fields.get("last stage", "").lower() != "merge":
+        return False
+    if fields.get("last result", "").lower() == "success":
+        return True
+    for line in run_log:
+        low = line.lower()
+        if "merge" in low and ("success" in low or "candidate status: done" in low):
+            if not any(bad in low for bad in ("abort", "fail", "stale", "blocked")):
+                return True
+    return False
+
+
+def validate_invariants(
+    run_dir: pathlib.Path,
+    fields: dict[str, str],
+    mode: str,
+    profile: str,
+    has: dict[str, str],
+    status: str,
+    stale: set[str],
+    settle_gen: int | None,
+    verify_attempts: int | None,
+) -> list[str]:
+    errors: list[str] = []
+    if mode not in VALID_MODES:
+        errors.append(f"Invalid or unedited Mode: '{fields.get('mode', '')}' (expected simple | full)")
+    if profile not in VALID_PROFILES:
+        errors.append(f"Invalid or unedited Review profile: '{fields.get('review profile', '')}' (expected full | lite | skip-review)")
+    for k, v in has.items():
+        if v not in VALID_HAS:
+            errors.append(f"Invalid Has '{k}' value: '{v}' (expected yes | no | unknown)")
+    if status not in VALID_STATUSES:
+        errors.append(f"Invalid Status: '{fields.get('status', '')}' (expected running | paused | stopped | done)")
+    if settle_gen is None:
+        errors.append(f"Invalid Gate B settle gen: '{fields.get('gate b settle gen', '')}'")
+    if verify_attempts is None:
+        errors.append(f"Invalid Verify attempts: '{fields.get('verify attempts', '')}'")
+
+    gate_b = fields.get("gate b approved", "").lower()
+    if gate_b.startswith("yes") and not has_provenance(fields, "gate-b-approved"):
+        errors.append("Gate B approved is 'yes' without Provenance: gate-b-approved")
+
+    gate_c = parse_tokens(fields.get("gate c approved", ""))
+    if gate_c and not has_provenance(fields, "gate-c-approved"):
+        errors.append("Gate C approved is non-empty without Provenance: gate-c-approved")
+
+    note_prov_pairs = [
+        ("ideation-confirmed", ("ideation-confirmed",), "ideation-confirmed"),
+        ("ideation-skip", ("ideation skipped",), "ideation-skip"),
+        ("grill-skip", ("grill skipped",), "grill-skip"),
+        ("04a-skipped", ("04a skipped",), "04a-skipped"),
+        ("docs-only", (), "docs-only"),
+        ("smoke-waive", (), "smoke-waive"),
+        ("gate-c-test-override", (), "gate-c-test-override"),
+        ("smoke-pass", (), "smoke-pass-rerun"),
+    ]
+    for canon, aliases, prov_key in note_prov_pairs:
+        if (has_note(fields, canon) or any(has_note(fields, a) for a in aliases)) and not has_provenance(fields, prov_key):
+            errors.append(f"Notes token '{canon}' is missing matching Provenance '{prov_key}'")
+
+    last_verify = fields.get("last verify", "").lower()
+    last_verify_at = fields.get("last verify-pass at", "none").lower()
+    last_verify_gen = fields.get("last verify settle-gen", "none").lower()
+    if last_verify == "verify-pass":
+        if last_verify_at in {"", "none"}:
+            errors.append("Last Verify is 'verify-pass' but Last verify-pass at is 'none'")
+        if last_verify_gen in {"", "none"}:
+            errors.append("Last Verify is 'verify-pass' but Last verify settle-gen is 'none'")
+
+    if "review-stale" in stale and profile != "skip-review":
+        review_log = run_dir / "05-review-log.md"
+        for sec in ("Adversarial", "Quality", "Merged"):
+            if first_result(review_log, sec) == "clean":
+                errors.append(f"review-stale is active while 05-review-log.md ## {sec} is still 'clean'")
+        for p in sorted(run_dir.glob("05-lens-*.md")):
+            if first_result(p) == "clean":
+                errors.append(f"review-stale is active while {p.name} is still 'clean'")
+
+    if "test-stale" in stale:
+        test_log = run_dir / "06-test-log.md"
+        if first_result(test_log) == "success":
+            errors.append("test-stale is active while 06-test-log.md Result is still 'success'")
+        if (field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task":
+            errors.append("test-stale is active while 06-test-log.md Smoke source is still 'Smoke-Task'")
+
+    return errors
+
+
 def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
     run_file = run_dir / "00-run.md"
     if not run_file.is_file():
@@ -217,27 +330,50 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "reason": "00-run.md does not exist yet",
             "blocked_by": ["missing 00-run.md"],
             "warnings": [],
+            "validation_errors": ["missing 00-run.md"],
         }
 
     fields, run_log = parse_card(run_file.read_text(encoding="utf-8"))
-    mode = fields.get("mode", "").lower()
-    profile = fields.get("review profile", "").lower()
-    status = fields.get("status", "").lower()
+    mode = clean_token(fields.get("mode", "")) if "|" in fields.get("mode", "") else fields.get("mode", "").strip().lower()
+    profile = (
+        clean_token(fields.get("review profile", ""))
+        if "|" in fields.get("review profile", "")
+        else fields.get("review profile", "").strip().lower()
+    )
+    status = fields.get("status", "").strip().lower()
     has = parse_has(fields)
     stale = active_stale_flags(fields)
     warnings: list[str] = []
 
     try:
-        settle_gen = int(fields.get("gate b settle gen", "0"))
+        settle_gen: int | None = int(fields.get("gate b settle gen", "0"))
     except ValueError:
-        settle_gen = 0
+        settle_gen = None
         warnings.append("Invalid Gate B settle gen integer; defaulting to 0")
 
     try:
-        verify_attempts = int(fields.get("verify attempts", "0"))
+        verify_attempts: int | None = int(fields.get("verify attempts", "0"))
     except ValueError:
-        verify_attempts = 0
+        verify_attempts = None
         warnings.append("Invalid Verify attempts integer; defaulting to 0")
+
+    validation_errors = validate_invariants(
+        run_dir, fields, mode, profile, has, status, stale, settle_gen, verify_attempts
+    )
+
+    eff_gen = settle_gen if settle_gen is not None else 0
+    eff_attempts = verify_attempts if verify_attempts is not None else 0
+
+    if mode not in VALID_MODES or profile not in VALID_PROFILES:
+        return {
+            "phase": "safety",
+            "next": "Stop — invalid card fields",
+            "skill": "none",
+            "reason": f"Mode='{mode}' and Review profile='{profile}' must be valid single values before routing",
+            "blocked_by": ["invalid card fields"],
+            "warnings": warnings,
+            "validation_errors": validation_errors,
+        }
 
     # Legal Mode x profile check
     if (mode == "simple" and profile == "full") or (mode == "full" and profile == "skip-review"):
@@ -248,6 +384,7 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "reason": f"Forbidden combination: Mode {mode} + profile {profile}",
             "blocked_by": ["illegal Mode × profile"],
             "warnings": warnings,
+            "validation_errors": validation_errors,
         }
     if profile == "skip-review" and any(has[k] in {"yes", "unknown"} for k in ("ui", "api", "db", "auth")):
         return {
@@ -257,6 +394,7 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "reason": "skip-review requires UI, API, DB, and auth/PII/schema to all be explicitly 'no'",
             "blocked_by": ["illegal skip-review"],
             "warnings": warnings,
+            "validation_errors": validation_errors,
         }
 
     if status in {"done", "stopped"}:
@@ -267,6 +405,7 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "reason": f"Status is '{status}'",
             "blocked_by": [],
             "warnings": warnings,
+            "validation_errors": validation_errors,
         }
     if is_paused_wait(fields):
         return {
@@ -276,22 +415,37 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "reason": "Run is in paused-wait state",
             "blocked_by": ["paused-wait"],
             "warnings": warnings,
+            "validation_errors": validation_errors,
+        }
+
+    # Parallel batch guard: wait until Pending parallel is cleared before advancing
+    pending_parallel = sorted(parse_tokens(fields.get("pending parallel", "")))
+    if pending_parallel:
+        return {
+            "phase": "parallel-wait",
+            "next": "Wait — pending parallel",
+            "skill": "none",
+            "pending_parallel": pending_parallel,
+            "reason": f"Waiting for in-flight parallel stages to finish: {', '.join(pending_parallel)}",
+            "blocked_by": [f"pending parallel: {', '.join(pending_parallel)}"],
+            "warnings": warnings,
+            "validation_errors": validation_errors,
         }
 
     # Phase selector
-    last_stage = fields.get("last stage", "").lower()
-    last_verify = fields.get("last verify", "").lower()
-    last_verify_gen_raw = fields.get("last verify settle-gen", "none").lower()
+    last_stage = fields.get("last stage", "").strip().lower()
+    last_verify = fields.get("last verify", "").strip().lower()
+    last_verify_gen_raw = fields.get("last verify settle-gen", "none").strip().lower()
     try:
-        last_verify_gen = int(last_verify_gen_raw)
+        last_verify_gen: int | None = int(last_verify_gen_raw)
     except ValueError:
         last_verify_gen = None
 
     if "design-backloop" in stale or "design-stale" in stale:
         phase = "pre-build"
-    elif last_stage in {"fix-review", "fix-tests"} and last_verify != "verify-pass" and last_verify_gen == settle_gen:
+    elif last_stage in {"fix-review", "fix-tests"} and last_verify != "verify-pass" and last_verify_gen == eff_gen:
         phase = "post-build"
-    elif last_verify != "verify-pass" or last_verify_gen != settle_gen:
+    elif last_verify != "verify-pass" or last_verify_gen != eff_gen:
         phase = "pre-build"
     else:
         phase = "post-build"
@@ -299,8 +453,12 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
     tiny = has_note(fields, "tiny-contract-tweak") and has_provenance(fields, "tiny-contract-tweak")
 
     if phase == "pre-build":
-        return eval_pre_build(run_dir, fields, run_log, mode, has, stale, settle_gen, verify_attempts, tiny, warnings)
-    return eval_post_build(run_dir, fields, run_log, mode, profile, has, stale, verify_attempts, tiny, warnings)
+        return eval_pre_build(
+            run_dir, fields, run_log, mode, has, stale, eff_gen, eff_attempts, tiny, warnings, validation_errors
+        )
+    return eval_post_build(
+        run_dir, fields, run_log, mode, profile, has, stale, eff_attempts, tiny, warnings, validation_errors
+    )
 
 
 def eval_pre_build(
@@ -314,6 +472,7 @@ def eval_pre_build(
     verify_attempts: int,
     tiny: bool,
     warnings: list[str],
+    validation_errors: list[str],
 ) -> dict[str, Any]:
     gate_b_tier = (
         "auto"
@@ -332,6 +491,7 @@ def eval_pre_build(
             "reason": reason,
             "blocked_by": blocked_by or [],
             "warnings": warnings,
+            "validation_errors": validation_errors,
         }
 
     # Row 4: Mode simple + design-stale
@@ -340,7 +500,9 @@ def eval_pre_build(
 
     # Row 5: Ideation unpaid
     ideation_confirmed = has_note(fields, "ideation-confirmed") and has_provenance(fields, "ideation-confirmed")
-    ideation_skip = (has_note(fields, "ideation-skip") or has_note(fields, "ideation skipped")) and has_provenance(fields, "ideation-skip")
+    ideation_skip = has_note_with_alias(fields, "ideation-skip", ("ideation skipped",), warnings) and has_provenance(
+        fields, "ideation-skip"
+    )
     if not (ideation_confirmed or ideation_skip):
         return res("ideation", "Ideation is unpaid (needs ideation-confirmed or ideation-skip with provenance)")
 
@@ -356,7 +518,9 @@ def eval_pre_build(
     analyze_paid = first_result(run_dir / "02-analysis.md") == "done"
     grill_file = run_dir / "02b-grill.md"
     grill_res = first_result(grill_file)
-    grill_skip = (has_note(fields, "grill-skip") or has_note(fields, "grill skipped")) and has_provenance(fields, "grill-skip")
+    grill_skip = has_note_with_alias(fields, "grill-skip", ("grill skipped",), warnings) and has_provenance(
+        fields, "grill-skip"
+    )
     grill_closed = grill_skip or grill_res == "frontier-empty"
     grill_open = not grill_closed
     grill_unpaid = (not grill_file.is_file()) and (not grill_skip)
@@ -417,7 +581,7 @@ def eval_pre_build(
             return res("db-design-review", "design-backloop rewrite paid; DB design review unpaid")
         return res("design-review", "design-backloop rewrite paid; general design-review unpaid")
 
-    # Row 13: Mode simple + ¬Design present
+    # Row 13: Mode simple + not Design present
     if mode == "simple" and not design_present:
         return res("design-phase", "Mode simple requires design-phase until 03-design.md Result: done")
 
@@ -425,11 +589,11 @@ def eval_pre_build(
     if design_update_unpaid:
         return res("design-update", "Design review requested update or backloop rewrite is unpaid")
 
-    # Row 15: Mode simple + Design present + ¬Design clean
+    # Row 15: Mode simple + Design present + not Design clean
     if mode == "simple" and design_present and not design_clean:
         return res("design-verify-phase", "Mode simple Design present but 03a review is not clean")
 
-    # Row 16: Mode full + ¬Design present
+    # Row 16: Mode full + not Design present
     if mode == "full" and not design_present:
         return res("design", "Mode full requires 03-design.md Result: done")
 
@@ -447,7 +611,9 @@ def eval_pre_build(
 
     # Row 19: 04a unpaid / dirty
     planned_tests = has_planned_tests(run_dir / "04-tasks.md")
-    skip_04a = has_note(fields, "04a skipped") and has_provenance(fields, "04a-skipped")
+    skip_04a = has_note_with_alias(fields, "04a-skipped", ("04a skipped",), warnings) and has_provenance(
+        fields, "04a-skipped"
+    )
     res_04a = first_result(run_dir / "04a-tdd-test-review.md")
     ok_04a = (not planned_tests) or skip_04a or (res_04a == "clean")
     if design_clean and not ok_04a:
@@ -459,14 +625,14 @@ def eval_pre_build(
         return res("gate-b", f"Design clean and 04a ok; Gate B not settled for gen:{settle_gen}")
 
     if "design-backloop" in stale and design_clean and ok_04a:
-        after_backloop = fields.get("gate b settled after backloop", "").lower()
+        after_backloop = fields.get("gate b settled after backloop", "N/A").strip().lower()
         if after_backloop == "yes":
             return res("build", "Gate B settled after backloop — clear design-backloop, reset field to N/A, and launch build")
         return res("gate-b", "design-backloop requires fresh Gate B settle after backloop")
 
     if design_clean and ok_04a and settled and "design-backloop" not in stale:
-        last_stage = fields.get("last stage", "").lower()
-        last_verify = fields.get("last verify", "").lower()
+        last_stage = fields.get("last stage", "").strip().lower()
+        last_verify = fields.get("last verify", "").strip().lower()
         if last_stage == "build" and last_verify != "verify-pass" and verify_attempts >= 3:
             return res("Decision N", f"build failed verification {verify_attempts} times (>= 3)", ["verify-fail cap reached"])
         return res("build", "Design clean, 04a ok, and Gate B settled")
@@ -485,6 +651,7 @@ def eval_post_build(
     verify_attempts: int,
     tiny: bool,
     warnings: list[str],
+    validation_errors: list[str],
 ) -> dict[str, Any]:
     def res(nxt: str, reason: str, blocked_by: list[str] | None = None) -> dict[str, Any]:
         return {
@@ -494,17 +661,16 @@ def eval_post_build(
             "reason": reason,
             "blocked_by": blocked_by or [],
             "warnings": warnings,
+            "validation_errors": validation_errors,
         }
 
-    last_stage = fields.get("last stage", "").lower()
-    last_verify = fields.get("last verify", "").lower()
-    last_verify_at = fields.get("last verify-pass at", "none").lower()
+    last_stage = fields.get("last stage", "").strip().lower()
+    last_verify = fields.get("last verify", "").strip().lower()
+    last_verify_at = fields.get("last verify-pass at", "none").strip().lower()
 
     # Row 4: merge already succeeded
-    if last_stage == "merge":
-        # Check if merge succeeded via run log or status
-        if any("merge" in l.lower() and "success" in l.lower() for l in run_log):
-            return res("Stop", "Last stage is merge with success; stamp Status: done if unset")
+    if is_merge_succeeded(fields, run_log):
+        return res("Stop", "Last stage is merge with success; stamp Status: done if unset")
 
     # Row 5 & 6: verify-pass checks
     if last_verify != "verify-pass":
@@ -530,6 +696,8 @@ def eval_post_build(
     smoke_source = (field_in_file(test_log, "Smoke source") or "").lower()
     test_path_run = (field_in_file(test_log, "Test path last run") or fields.get("test path last run", "")).lower()
 
+    if "smoke-pass (re-run)" in fields.get("notes", "").lower():
+        warnings.append("Legacy note token 'smoke-pass (re-run)' used; prefer canonical 'smoke-pass'")
     escape_smoke = has_note(fields, "smoke-pass") and has_provenance(fields, "smoke-pass-rerun")
     escape_waiver = any(
         has_note(fields, k) and has_provenance(fields, k)
@@ -568,7 +736,7 @@ def eval_post_build(
     if smoke_failed or suite_failed:
         return res("fix-tests", f"06-test-log.md Result is '{test_res}'")
 
-    # Row 11: E1 or skip-review Smoke unpaid (before fix-review review re-entry so E1 never blocks on Smoke unpaid)
+    # Row 11: E1 or skip-review Smoke unpaid (before fix-review re-entry so E1 never blocks on Smoke unpaid)
     if smoke_unpaid:
         return res("smoke", f"{'E1' if is_e1 else 'skip-review'} requires Smoke source: Smoke-Task")
 
@@ -592,12 +760,26 @@ def eval_post_build(
     if profile == "full" and (adv_res in {None, "pending"} or qual_res in {None, "pending"} or "review-stale" in stale):
         if "review-stale" in stale and adv_res == "clean" and qual_res == "clean":
             warnings.append("review-stale is active while 05-review-log.md is still marked clean; reset sections to pending")
+            if last_stage == "quality":
+                return res(
+                    "Decision N",
+                    "review-stale is still active after quality while 05-review-log.md was never reset to pending",
+                    ["unreset review-stale"],
+                )
         if adv_res != "clean" or ("review-stale" in stale and qual_res == "clean" and last_stage != "adversarial"):
             nxt = "adversarial"
         else:
             nxt = "quality"
         return res(nxt, "Profile full code review is unpaid or review-stale is active")
     if profile == "lite" and (not review_clean or "review-stale" in stale):
+        if "review-stale" in stale and review_clean:
+            warnings.append("review-stale is active while 05-review-log.md is still marked clean; reset sections to pending")
+            if last_stage == "code-review-phase":
+                return res(
+                    "Decision N",
+                    "review-stale is still active after code-review-phase while 05-review-log.md was never reset to pending",
+                    ["unreset review-stale"],
+                )
         return res("code-review-phase", "Profile lite code-review-phase is unpaid or review-stale is active")
 
     # Row 17: Lens or Merged needs fix
@@ -660,9 +842,16 @@ def eval_post_build(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=pathlib.Path, help="Path to .my-docs/workflow/<slug>")
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="Exit non-zero if card or artifact invariants fail",
+    )
     args = parser.parse_args()
     result = evaluate(args.run_dir)
     print(json.dumps(result, indent=2))
+    if args.validate and result.get("validation_errors"):
+        return 1
     return 0
 
 

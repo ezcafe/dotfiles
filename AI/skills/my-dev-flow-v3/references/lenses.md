@@ -16,7 +16,7 @@ Requires all 3: (1) ≤1 field/column/validator/docs-only contract note, (2) no 
 
 ## Has flip (`no` or `unknown` → `yes`)
 
-Apply all 5 steps same turn:
+Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/<slug> [--ui yes] [--api yes] [--db yes] [--auth yes]` (or apply all 5 steps same turn):
 1. If `Review profile: skip-review` → drop to `lite`.
 2. If `API`, `DB`, or `auth/PII/schema` flipped to `yes` (and not `tiny-contract-tweak` for `API`/`DB`) → Gate B = blocking (UI-only flip keeps Gate B auto if `API`/`DB` are `no`/tiny and `auth=no`).
 3. Increment `Gate B settle gen` (+1); clear `Gate B approved`, `Build armed`, `gate-b auto`; reset `Verify attempts: 0`.
@@ -25,7 +25,7 @@ Apply all 5 steps same turn:
 
 ## Lens plan & `finalize-lens-plan`
 
-Default `none`. If `Has API` or `Has DB` ∈ {`yes`, `unknown`} (and not `tiny-contract-tweak`), parent runs `finalize-lens-plan` inline **before Smoke and before Adv/Code review**: add `api` / `db` (plus optional `security` / `perf` / `memory`). Block Smoke, Adv, `code-review-phase`, lenses, and `test-*` while required `api`/`db` is missing.
+Default `none`. If `Has API` or `Has DB` is `yes` or `unknown` (and not `tiny-contract-tweak`), parent runs `finalize-lens-plan` inline **before Smoke and before Adv/Code review**: add `api` / `db` (plus optional `security` / `perf` / `memory`). Block Smoke, Adv, `code-review-phase`, lenses, and `test-*` while required `api`/`db` is missing.
 
 ## UI craft
 

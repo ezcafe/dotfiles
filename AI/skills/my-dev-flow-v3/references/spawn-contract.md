@@ -4,7 +4,7 @@ Open with [models.md](models.md) whenever Expected Next maps to a subflow skill.
 
 ## Boundary
 
-- **Parent:** Step 0, [turn-loop.md](../SKILL.md#turn-loop), `00-run.md`, `gate-b`, `gate-c`, `finalize-lens-plan`, model selection, all parent-only writes, user HITL (Parent-relay). Never runs skill-mapped stages inline unless user explicitly chooses inline recovery via Decision N.
+- **Parent:** Step 0, [SKILL.md — Turn loop](../SKILL.md#turn-loop), `00-run.md`, `gate-b`, `gate-c`, `finalize-lens-plan`, model selection, all parent-only writes, user HITL (Parent-relay). Never runs skill-mapped stages inline unless user explicitly chooses inline recovery via Decision N.
 - **Subagent:** unpaid stages **inside one skill only**, artifact writes, returning `After signals` + `Blocked / questions for user`. Never crosses skills, never asks user directly, never writes parent-only fields.
 
 ## Skill map
@@ -19,13 +19,13 @@ Open with [models.md](models.md) whenever Expected Next maps to a subflow skill.
 | [`my-dev-flow-v3-merge`](../../my-dev-flow-v3-merge/SKILL.md) | `merge` |
 
 Parent-inline only: Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`.
-Spawn parallel subagents same turn for `api|db` and 2+ `lens-*`; set `Pending parallel` on `00-run.md` before dispatch, remove each item as it finishes, and wait until `Pending parallel: none` before advancing.
+Spawn parallel subagents same turn for `api|db` and 2+ `lens-*`; set `Pending parallel` on `00-run.md` (or via `card-ops.py parallel --set ...`) before dispatch, remove each item as it finishes, and wait until `Pending parallel: none` before advancing.
 
 ## Pre-launch
 
 1. Resolve model/effort via [models.md](models.md) (check `Author families` for reviewers); enforce `high`/`medium`/`low` (block if unavailable).
 2. Output [startup line](models.md#startup-line) to user; pass it in the prompt.
-3. For `build`, `fix-review`, `fix-tests`: include `Owned files`, prerequisite contracts, and `Pre-dispatch baseline` ([step-0.md](../SKILL.md#build-and-fix-scope-handoff)).
+3. For `build`, `fix-review`, `fix-tests`: include `Owned files`, prerequisite contracts, and `Pre-dispatch baseline` ([SKILL.md — Step 0](../SKILL.md#build-and-fix-scope-handoff)).
 
 ## Prompt contents
 
@@ -36,7 +36,7 @@ Hard stop — return to parent when any of:
 1. Parent-only Next — next stage would be gate-b, gate-c, or finalize-lens-plan
 2. Skill boundary — next unpaid stage belongs to a different skill
 3. HITL / consent — need user answers, confirmation, or waiver before continuing
-   (ideation confirm/skip, grill frontier or grill-skip, 04a skipped,
+   (ideation confirm/skip, grill frontier or grill-skip, 04a-skipped,
    Decision N, Gate B/C, escape Notes, Build arm, any candidate waiting — …)
 4. Candidate signal — parent must apply proposed Has / Has flip,
    candidate stale/backloop/clear/waiver, or candidate Status: done|paused
@@ -52,6 +52,7 @@ Last stage: <id>
 Results: <paths + Result tokens>
 After signals: <proposed Has / candidate Status / candidate … / none>
 Stop reason: <parent-only Next | skill-boundary:<next-skill|id> | hitl:<kind> | candidate-apply | verify-cap | skill-idle | …>
+Skipped / Risks: <1–2 lines: anything skipped/unchecked + remaining risk, or none — required for build/fix-review/fix-tests>
 Blocked / questions for user: <if any — full question text for parent to present>
 ```
 
@@ -63,7 +64,7 @@ On `hitl:*` or non-empty `Blocked / questions for user`:
 1. Apply non-consent `After signals` only (never invent consent).
 2. Present questions to user.
 3. Record the user's answer durably before re-spawning:
-   - Consent/waiver (`ideation-confirmed`, `grill-skip`, `04a skipped`, etc.): stamp `Notes` + `Provenance` on `00-run.md` ([hitl.md](hitl.md)).
+   - Consent/waiver (`ideation-confirmed`, `grill-skip`, `04a-skipped`, etc.): stamp `Notes` + `Provenance` on `00-run.md` ([hitl.md](hitl.md)).
    - Frontier/open answers (`hitl:grill-frontier`, `hitl:ideation`): append `**User reply:** "<verbatim>"` under the active round in `02b-grill.md` (or `01-idea.md`).
-4. Re-derive Expected Next in [turn-loop.md](../SKILL.md#turn-loop) (do not blindly re-force prior stage).
+4. Re-derive Expected Next in [SKILL.md — Turn loop](../SKILL.md#turn-loop) (do not blindly re-force prior stage).
 5. Spawn fresh subagent with updated `00-run.md` snapshot **plus** the user's verbatim reply in the prompt so the fresh subagent settles parent branches and unlocks any dependent frontier.

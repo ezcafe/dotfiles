@@ -468,6 +468,122 @@ class NextStepTests(unittest.TestCase):
         self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design")
 
+    def test_pending_parallel_blocks_advancing(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | yes | no",
+                    "Pending parallel": "db-design-review",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Full API+DB"; grill-skip — user: "Skip"',
+                },
+            ),
+        )
+        self.write("01a-gate-a.md", "# Gate A\n\n**Result:** ok\n")
+        self.write("02-skim.md", "# Skim\n\n**Result:** done\n")
+        self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-api-contract-review.md", "# API\n\n**Result:** clean\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "Wait — pending parallel")
+        self.assertEqual(res["pending_parallel"], ["db-design-review"])
+
+    def test_paused_with_build_armed_no_is_not_paused_wait(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Status="paused",
+                **{
+                    "Build armed": "no",
+                    "Notes": "ideation-confirmed",
+                    "Provenance": 'ideation-confirmed — user: "Fix helper"',
+                },
+            ),
+        )
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "design-phase")
+
+    def test_review_stale_unreset_stops_instead_of_looping(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Mode="full",
+                **{
+                    "Review profile": "full",
+                    "Last stage": "quality",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:05:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Stale flags": "review-stale",
+                },
+            ),
+        )
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n")
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "Decision N")
+        self.assertTrue(any("review-stale" in e for e in res["validation_errors"]))
+
+    def test_merge_aborted_log_does_not_mark_done_while_success_does(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "merge",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Test path last run": "lite",
+                    "Gate C approved": "commit, push, pr, merge",
+                    "Provenance": 'gate-c-approved — user: "Yes commit push PR and merge"',
+                }
+            )
+            + "- **19:15** · merge · aborted — prior test success stale\n",
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Test path last run:** lite\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "merge")
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "merge",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Test path last run": "lite",
+                    "Gate C approved": "commit, push, pr, merge",
+                    "Provenance": 'gate-c-approved — user: "Yes commit push PR and merge"',
+                }
+            )
+            + "- **19:20** · merge · success\n",
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop")
+
+    def test_invalid_unedited_mode_and_backtick_result_and_canonical_04a(self):
+        self.write("00-run.md", self.base_card(Mode="simple | full"))
+        res_bad = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_bad["next"], "Stop — invalid card fields")
+        self.assertTrue(res_bad["validation_errors"])
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Notes="ideation-confirmed, grill-skip, 04a-skipped",
+                Provenance='ideation-confirmed — user: "Fix helper"; grill-skip — user: "Skip"; 04a-skipped — user: "Skip 04a review"',
+            ),
+        )
+        self.write("03-design.md", "# Design\n\n**Result:** `done`\n")
+        self.write("03a-design-review-log.md", "# Design review\n\n**Result:** `clean` <!-- ok -->\n")
+        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\n| Case | Failing test name |\n|------|---|\n| TC1 | test_tax |\n")
+        res_ok = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_ok["next"], "gate-b")
+        self.assertEqual(res_ok["validation_errors"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

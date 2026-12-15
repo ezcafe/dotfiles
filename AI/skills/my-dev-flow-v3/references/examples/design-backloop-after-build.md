@@ -5,7 +5,7 @@
 1. **Activate `design-backloop` (parent):**
    - Subagent returns `candidate design-backloop` (never writes `Stale flags` itself).
    - Parent adds `design-backloop` to `Stale flags` on `00-run.md`, bumps `Gate B settle gen` (`0 → 1`), clears old Gate B tokens, sets `Gate B settled after backloop: no`, resets `Last Verify` fields to `pending`/`none`, and sets `03a-design-review-log.md` + any `clean` Isolated `03a*` files to `pending`. Keep any `review-stale` / `test-stale` flags.
-2. **Pre-Build recovery routing ([turn-loop.md](../../SKILL.md#turn-loop)):**
+2. **Pre-Build recovery routing ([SKILL.md — Turn loop](../../SKILL.md#turn-loop)):**
    - If Grill is open (`02b-grill.md` is `needs-round` or `pending` without `grill-skip`), route to `grill` first.
    - Once Grill is closed, because `design-backloop` is active without a matching `design-update — settle-gen:1` entry in `## Run log`, route to `design-update`.
 3. **After `design-update` finishes (same turn):**

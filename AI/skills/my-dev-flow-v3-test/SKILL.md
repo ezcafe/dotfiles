@@ -21,7 +21,7 @@ metadata:
 2. Enforce order ([SKILL.md — Turn loop](../my-dev-flow-v3/SKILL.md#turn-loop)):
    - `smoke` checks: missing required `api`/`db` → `smoke-fail` requiring `fix-tests` first → E1/`skip-review` Smoke unpaid or post-`fix-tests` re-smoke.
    - `test-full` / `test-lite` checks: missing required `api`/`db` → lenses dirty/not clean → review not clean.
-3. Route to `gate-c` or `merge` only when Tests success (Gate C bar) AND Lenses clean ([gate-c.md](../my-dev-flow-v3/references/gate-c.md)). Local [stages.md](stages.md) lists negative guards only.
+3. Route to `gate-c` or `merge` only when Tests success (Gate C bar) AND Lenses clean ([gate-c.md](../my-dev-flow-v3/references/gate-c.md)).
 
 ## Start
 

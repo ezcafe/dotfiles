@@ -1,3 +1,3 @@
-# Clarity-check (stub)
+# Clarity-check (reference)
 
-Moved to orchestrator SoT: [../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop).
+Clarity-check lives in the orchestrator source of truth: [SKILL.md — Clarity-check](../../my-dev-flow-v3/SKILL.md#clarity-check).

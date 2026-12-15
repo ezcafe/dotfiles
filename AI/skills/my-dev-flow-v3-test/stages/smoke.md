@@ -2,15 +2,14 @@
 
 ## FIRST
 
-1. **missing required api/db** → `Result: blocked — missing required api/db` — **Hard stop**; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/lenses.md](../../my-dev-flow-v3/references/lenses.md) · [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/references/verify.md)).  
-2. Smoke fail ∧ Last stage ≠ (`fix-tests` + verify-pass) → `Result: blocked — Prefer fix-tests first` — **Hard stop**; parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop) · [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/references/verify.md) Skip-review ordered recovery · [../../my-dev-flow-v3/examples/smoke-fail-fix-resmoke.md](../../my-dev-flow-v3/references/examples/smoke-fail-fix-resmoke.md)).  
-3. ¬ (E1|skip-review Smoke unpaid ∨ (Smoke unpaid∨fail ∧ Prefer-re-smoke eligible)) → `Result: blocked — Smoke not Prefer unpaid` (Prefer unpaid = E1 or skip-review Smoke unpaid; Prefer-re-smoke eligible = Last stage `fix-tests` + verify-pass; Prefer-re-smoke proceed **only** when Smoke unpaid∨fail ∧ Prefer-re-smoke eligible — do **not** proceed on eligible alone when Smoke already paid/success; Escape pair does not waive).  
+1. **Missing required `api`/`db`** → `Result: blocked — missing required api/db` — **Hard stop**; parent runs `finalize-lens-plan` ([SKILL.md — Turn loop](../../my-dev-flow-v3/SKILL.md#turn-loop) · [lenses.md](../../my-dev-flow-v3/references/lenses.md)).
+2. **Smoke failed and `Last stage` is not `fix-tests` with `verify-pass`** → `Result: blocked — fix-tests first` — **Hard stop**; parent routes to `fix-tests` ([smoke-fail-fix-resmoke.md](../../my-dev-flow-v3/references/examples/smoke-fail-fix-resmoke.md)).
+3. **Not unpaid and not re-smoke eligible** → `Result: blocked — smoke not due` (proceed only when E1/`skip-review` Smoke is unpaid, or when `Last stage` is `fix-tests` + `verify-pass` and Smoke is unpaid/failed; never re-run on `fix-tests` alone when Smoke already passed).
 4. Else proceed.
 
-Record the smoke check and any acceptance cases assigned to this path per [acceptance evidence](../../my-dev-flow-v3/references/verify.md#acceptance-evidence). **On smoke-pass** (`Result: smoke-pass` ≡ success): set `Smoke source: Smoke-Task` on `06`. Do **not** write Notes / card **Last stage** / **Next** / verify stamps.
+Record the smoke check and any acceptance cases assigned to this path per [acceptance evidence](../../my-dev-flow-v3/references/verify.md#acceptance-evidence). **On `smoke-pass`:** set `Smoke source: Smoke-Task` on `06-test-log.md`. Do **not** write `Notes`, `Last stage`, `Next`, or verify stamps on `00-run.md`.
 
 ## After
 
-Return `Result: smoke-pass` \| fail token only. **Hard stop** — do **not** Prefer Next / write parent-only fields. Parent re-derives ([../../my-dev-flow-v3/turn-loop.md](../../my-dev-flow-v3/SKILL.md#turn-loop)).
-
-**After (parent / labeled solo as orchestrator):** on smoke-pass, stamp Notes `smoke-pass` + provenance `smoke-pass-rerun` (evidence) when E1 or skip-review require the escape pair — then re-derive. **Orchestrated:** parent stamps escape after Parent-relay / After signals. **Labeled solo:** stamps escape when acting as orchestrator ([../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/hitl.md](../../my-dev-flow-v3/references/hitl.md) · [../../my-dev-flow-v3/verify.md](../../my-dev-flow-v3/references/verify.md) Escape Notes). Clear Notes `smoke re-run` when writing `smoke-pass` (alias `(re-run)` accepted).
+Return `Result: smoke-pass` | `smoke-fail` only — **Hard stop** — do **not** choose Next or write parent-only fields.
+- **Parent (or solo runner as orchestrator):** on `smoke-pass` under `skip-review`, stamp `Notes: smoke-pass` + `Provenance: smoke-pass-rerun` (`evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>`), clear any `smoke re-run` Note, and re-derive ([verify.md](../../my-dev-flow-v3/references/verify.md) · [hitl.md](../../my-dev-flow-v3/references/hitl.md)).

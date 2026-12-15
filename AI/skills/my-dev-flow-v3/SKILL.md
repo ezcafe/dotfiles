@@ -41,10 +41,10 @@ metadata:
 3. **Ideation when ambiguous:** never Design before `ideation-confirmed` or `ideation-skip`; if the initial request is already clear and unambiguous, record `ideation-confirmed` from the user's prompt at Step 0 without asking again ([references/brainstorm.md](references/brainstorm.md)).
 4. **Ask only when necessary:** prompt the user only for genuine ambiguity (`ideation`), high-impact unresolvable choices (`grill`), risky boundaries (`gate-b`: Mode `full` or non-tiny API/DB/auth), Git actions (`gate-c`), or blockers (`Decision N`) ([references/hitl.md](references/hitl.md#when-to-ask-the-user)).
 5. **Design clean before Build:** overall + required isolated reviews must be `clean` ([references/results.md](references/results.md)).
-6. **TDD iron law:** no production code without a failing test first ([../my-dev-flow-v3-code/SKILL.md](../my-dev-flow-v3-code/SKILL.md)).
+6. **TDD iron law:** no production code for non-trivial behavior without a failing test first ([../my-dev-flow-v3-code/SKILL.md](../my-dev-flow-v3-code/SKILL.md)).
 7. **Verify gate:** never advance on `verify-fail` ([references/verify.md](references/verify.md)).
 8. **Git safety:** no secrets in commits; never force-push.
-9. **Deterministic routing helper:** run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug>` (resolving `{skill}` per Step 0) when `python3` is available, or evaluate the [Turn loop](#turn-loop) tables directly.
+9. **Deterministic routing & validation helper:** run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate` (resolving `{skill}` per Step 0) when `python3` is available, or evaluate the [Turn loop](#turn-loop) tables directly. Use `python3 -B {skill}/scripts/card-ops.py` for atomic card mutations (`seed`, `has-flip`, `upgrade`, `backloop`, `stale`, `verify`, `gate-b`, `parallel`).
 10. **Isolated subflows:** spawn a fresh subagent per subflow skill ([references/spawn-contract.md](references/spawn-contract.md)); parent runs only Step 0, `gate-b`, `gate-c`, `finalize-lens-plan`, and user HITL.
 11. **Model effort & family:** Strong=`high`, Medium=`medium`, Merge=`low`; never `xhigh`/`max`; keep authors and reviewers on different LLM families ([references/models.md](references/models.md)).
 12. **Output style:**
@@ -72,7 +72,7 @@ metadata:
 1. Open first user-visible update with orchestrator model, effort (`high` Strong), and selection reason ([references/models.md](references/models.md#orchestrator-startup)).
 2. Infer `Mode` and `Review profile` from [references/stages.md](references/stages.md).
 3. Set `Has UI / API / DB / auth/PII/schema` (`yes` | `no` | `unknown`). Keep `unknown` when unclear — never seed all-`no` to force auto paths (`unknown` ≠ `no`).
-4. Create `.my-docs/workflow/<slug>/` and seed **only** `00-run.md` from [assets/00-run.md](assets/00-run.md) (`Slug`, `Mode`, `Review profile`, `Has` flags, `Gate B settle gen: 0`, `Status: running`). Never pre-seed `01`–`06` or `03a*` stubs ([assets/INDEX.md](assets/INDEX.md)).
+4. Create `.my-docs/workflow/<slug>/` and seed **only** `00-run.md` via `card-ops.py seed` or [assets/00-run.md](assets/00-run.md) (`Slug`, `Mode`, `Review profile`, `Has` flags, `Gate B settle gen: 0`, `Status: running`). Never pre-seed `01`–`06` or `03a*` stubs ([assets/INDEX.md](assets/INDEX.md)). Conditional `## Runtime` fields (`Build armed`, `Gate B settled after backloop`, `Pre-dispatch baseline`, `Owned files`, `Test path last run`) are added only when active.
 5. **Skip unnecessary ideation:** if the user's initial request already states clear goal, scope, and acceptance criteria (no open ambiguity), stamp `Notes: ideation-confirmed` and `Provenance: ideation-confirmed — user: "<verbatim user prompt excerpt ≥12 chars>"` on `00-run.md` now so the workflow goes straight to `design-phase` or `gate-a` without an extra confirmation prompt. Leave `ideation` unpaid only when intent or scope is genuinely ambiguous.
 
 | Override input | Action |
@@ -84,7 +84,7 @@ metadata:
 
 ### Mid-run Upgrade
 
-Apply all steps in one turn (never set `design-stale` on Mode `simple` — upgrade first or ask Decision N):
+Run `python3 -B {skill}/scripts/card-ops.py upgrade .my-docs/workflow/<slug> [--profile lite|full]` (or apply all steps below in one turn; never set `design-stale` on Mode `simple` — upgrade first or ask Decision N):
 
 1. Set `Mode: full`; if profile = `skip-review`, drop to `lite` or `full` and remove `review-stale` if set.
 2. Add `design-stale` to `Stale flags`.
@@ -114,7 +114,7 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 ## Turn loop
 
 **Load budget (2–4 files/turn):**
-1. Read `00-run.md` + derive **Expected Next** here (or run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug>`).
+1. Read `00-run.md` + derive **Expected Next** here (or run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate`).
 2. Open only the target files in [Stage map and files](#stage-map-and-files):
    - Subflow skill: [references/spawn-contract.md](references/spawn-contract.md) + [references/models.md](references/models.md) + stage file(s).
    - Parent-inline (`gate-b`, `gate-c`, `finalize-lens-plan`): listed policy/gate file(s).
@@ -124,8 +124,9 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 
 1. Stop if `Status` is `done`, `stopped`, or **paused-wait**.
 2. Keep `00-run.md` `Next` aligned with Expected Next.
-3. Enforce Mode × profile: forbid `simple`+`full`, `full`+`skip-review`, or `skip-review` when any `Has` ∈ {`yes`, `unknown`} ([references/lenses.md](references/lenses.md)).
+3. Enforce Mode × profile: forbid `simple`+`full`, `full`+`skip-review`, or `skip-review` when any `Has` is `yes` or `unknown` ([references/lenses.md](references/lenses.md)).
 4. **Never skip prerequisites (`card-override` cannot waive):**
+   - Wait when `Pending parallel` is non-empty (`Pending parallel: none` required before advancing).
    - No `gate-a`, `skim`, `analyze`, `design`, `design-phase` while ideation unpaid ([references/brainstorm.md](references/brainstorm.md)).
    - No `build` or Post-Build while `design-stale` / `design-backloop` active or `Last verify settle-gen` ≠ `Gate B settle gen`.
    - No Isolated reviews, `design-review`, `design-verify-phase`, or `design-update` while `design-stale` active.
@@ -133,32 +134,32 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
    - No `gate-b` or `build` while `04a` unpaid/dirty.
    - No `smoke`, `adversarial`, `quality`, `code-review-phase`, `lens-*`, `test-*`, `gate-c`, or `merge` while missing required `api`/`db` lens (`finalize-lens-plan` first).
    - No `test-*`, `gate-c`, or `merge` while lenses dirty/not clean or `review-stale`/`test-stale` active.
-   - No `merge` without Tests success + Lenses clean + `merge` ∈ `Gate C approved`; never re-run `merge` after `Last stage: merge` + `Result: success` or `Status: done`.
+   - No `merge` without Tests success + Lenses clean + `merge` in `Gate C approved`; never re-run `merge` after `Last stage: merge` + `Result: success` or `Status: done`.
 
 ### Phase selector
 
 1. `Stale flags` (or legacy `Notes`) has `design-backloop` or `design-stale` → **Pre-Build**.
-2. Else if `Last stage` ∈ {`fix-review`, `fix-tests`} and `Last verify settle-gen` = `Gate B settle gen` and `Last Verify` ≠ `verify-pass` → **Post-Build** (retries failed `fix-*` or hits Decision N at 3 attempts).
+2. Else if `Last stage` in {`fix-review`, `fix-tests`} and `Last verify settle-gen` = `Gate B settle gen` and `Last Verify` ≠ `verify-pass` → **Post-Build** (retries failed `fix-*` or hits Decision N at 3 attempts).
 3. Else if `Last Verify` ≠ `verify-pass` or `Last verify settle-gen` ≠ `Gate B settle gen` → **Pre-Build**.
 4. Else → **Post-Build**.
 
 ### Pre-Build definitions and routing
 
-- **Ideation paid:** `Notes` has `ideation-confirmed` + user quote provenance, or `ideation-skip` / `ideation skipped — <reason>` + provenance ([references/brainstorm.md](references/brainstorm.md)).
+- **Ideation paid:** `Notes` has `ideation-confirmed` + user quote provenance, or `ideation-skip` + provenance ([references/brainstorm.md](references/brainstorm.md)).
 - **Gate A / Skim / Analyze paid:** `01a-gate-a.md` (`ok`), `02-skim.md` (`done` after Gate A), `02-analysis.md` (`done`).
 - **Grill closed / open:** Closed only by `Notes: grill-skip` (+ provenance) or `02b-grill.md` `Result: frontier-empty`. Else **open** (`missing`, `pending`, `needs-round`, `skipped`). **Grill unpaid** = `02b-grill.md` missing and no `grill-skip`.
 - **Cold-start carve (Mode `simple`):** None of `{02-analysis.md, 03-design.md, 04-tasks.md}` exist AND (`Grill unpaid` or `Grill closed`). Mid-open is not cold start ([references/grill.md](references/grill.md)).
 - **Design present:** `03-design.md` exists + `Result: done`.
-- **Isolated API/DB required:** `Has API`/`DB` ∈ {`yes`, `unknown`} and no `Notes: tiny-contract-tweak`.
+- **Isolated API/DB required:** `Has API`/`DB` is `yes` or `unknown` and no `Notes: tiny-contract-tweak`.
 - **Design clean (Mode `simple`: Verify clean):** `03a-design-review-log.md` = `clean` AND each required Isolated file = `clean` (or `skipped` when `Has=no` or `tiny-contract-tweak`).
 - **Design update unpaid:** Any `03a*` = `needs update`, OR `design-backloop` active without `design-update — settle-gen:<N>` in `## Run log`.
-- **04a ok:** `04-tasks.md` `## Planned tests` has no named case, OR `Notes: 04a skipped` (+ provenance), OR `04a-tdd-test-review.md` = `clean`. Else `04a` unpaid/dirty.
+- **04a ok:** `04-tasks.md` `## Planned tests` has no named case, OR `Notes: 04a-skipped` (+ provenance), OR `04a-tdd-test-review.md` = `clean`. Else `04a` unpaid/dirty.
 - **Gate B settled:** Durable token (`Gate B approved` + provenance, `gate-b auto — gen:<N>`, or `Build armed: yes — gen:<N>`) matching `Gate B settle gen` ([references/gate-b.md](references/gate-b.md)).
 - **Gate B settled after backloop:** `Gate B settled after backloop: yes` (or legacy Run-log settle line after `design-backloop` Note).
 
 | # | Condition | Expected Next |
 |---|-----------|---------------|
-| 1 | `Status` ∈ {`done`, `stopped`} | **Stop** |
+| 1 | `Status` in {`done`, `stopped`} | **Stop** |
 | 2 | **Paused-wait** | **Stop — stay paused** |
 | 3 | `Status: paused` (not paused-wait) | *(fall-through)* |
 | 4 | Mode `simple` + `design-stale` active | **Decision N** (upgrade to `full` first) |
@@ -168,16 +169,16 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 | 8 | Mode `full` + `design-stale` active | Grill open → `grill`; else Analyze unpaid → `analyze`; else → `design` |
 | 9 | Mode `full` + Analyze unpaid | `analyze` |
 | 10 | Mode `full` + Grill open | `grill` |
-| 11 | Mode `simple` + Grill open + ¬cold-start carve | `grill` |
-| 12 | `design-backloop` active + (Design update unpaid OR ¬Design clean) | Design update unpaid → `design-update`; else Mode `full` unpaid Isolated → `design-review`; Mode `simple` → `design-verify-phase` |
-| 13 | Mode `simple` + Ideation paid + ¬Design present | `design-phase` |
+| 11 | Mode `simple` + Grill open + not cold-start carve | `grill` |
+| 12 | `design-backloop` active + (Design update unpaid OR not Design clean) | Design update unpaid → `design-update`; else Mode `full` unpaid Isolated → `design-review`; Mode `simple` → `design-verify-phase` |
+| 13 | Mode `simple` + Ideation paid + not Design present | `design-phase` |
 | 14 | Any `03a*` = `needs update` OR Design update unpaid (Grill closed) | `design-update` |
-| 15 | Mode `simple` + Design present + ¬Design clean | `design-verify-phase` |
-| 16 | Mode `full` + ¬Design present | `design` |
+| 15 | Mode `simple` + Design present + not Design clean | `design-verify-phase` |
+| 16 | Mode `full` + not Design present | `design` |
 | 17 | Mode `full` + Design present + required Isolated unpaid | `api-contract-review`, `db-design-review`, or `api\|db` (parallel) |
-| 18 | Mode `full` + Design present + Isolated paid + ¬Design clean | `design-review` |
+| 18 | Mode `full` + Design present + Isolated paid + not Design clean | `design-review` |
 | 19 | Design clean + `04a` unpaid/dirty | `tdd-review` |
-| 20 | Design clean + `04a ok` + ¬Gate B settled | `gate-b` |
+| 20 | Design clean + `04a ok` + not Gate B settled | `gate-b` |
 | 21 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop: yes` | Clear `design-backloop` + set field `N/A` same turn → `build` |
 | 22 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop` ≠ `yes` | `gate-b` |
 | 23 | Design clean + `04a ok` + Gate B settled + no `design-backloop` | `Last stage: build` + `Last Verify: verify-fail` + `Verify attempts` ≥ 3 → **Decision N**; else `build` |
@@ -185,20 +186,20 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 
 ### Post-Build definitions and routing
 
-- **Missing required api/db:** `Has API`/`DB` ∈ {`yes`, `unknown`}, no `tiny-contract-tweak`, and `Lens plan` lacks matching `api`/`db`.
+- **Missing required api/db:** `Has API`/`DB` is `yes` or `unknown`, no `tiny-contract-tweak`, and `Lens plan` lacks matching `api`/`db`.
 - **Smoke waived (`skip-review` only):** `test-stale` cleared AND user-quoted waiver in `Notes` ↔ `Provenance` (`docs-only`, `smoke-waive`, or `gate-c-test-override`). Never waives E1 (`full`+`full`).
-- **Smoke unpaid:** (E1 and `Smoke source` ≠ `Smoke-Task`) OR (`skip-review` and `Smoke source` ≠ `Smoke-Task` and ¬Smoke waived).
+- **Smoke unpaid:** (E1 and `Smoke source` ≠ `Smoke-Task`) OR (`skip-review` and `Smoke source` ≠ `Smoke-Task` and not Smoke waived).
 - **Review clean:** Both `05-review-log.md` `## Adversarial` and `## Quality` = `clean`.
 - **Lenses clean:** (`Lens plan: none` + no missing required `api/db`), OR (all planned `05-lens-*.md` = `clean` AND if 2+ lenses, `## Merged` = `clean`).
 - **Tests success (Gate C bar):** `lite`/`full`: `06` = `success`, `Test path last run` matches profile, stale flags cleared. `skip-review`: `Last Verify: verify-pass`, `test-stale` cleared, and either (`Smoke source: Smoke-Task` + escape `Notes` ↔ `Provenance` pair) or Smoke waived ([references/gate-c.md](references/gate-c.md)).
 
 | # | Condition | Expected Next |
 |---|-----------|---------------|
-| 1 | `Status` ∈ {`done`, `stopped`} | **Stop** |
+| 1 | `Status` in {`done`, `stopped`} | **Stop** |
 | 2 | **Paused-wait** | **Stop — stay paused** |
 | 3 | `Status: paused` (not paused-wait) | *(fall-through)* |
 | 4 | `Last stage: merge` + `Result: success` (or `Status: done`) | **Stop** — stamp `Status: done` if unset; never re-run `merge` |
-| 5 | `Last stage` ∈ {`build`, `fix-review`, `fix-tests`} + `Last Verify` ≠ `verify-pass` | `Verify attempts` < 3 → retry `Last stage`; else **Decision N** |
+| 5 | `Last stage` in {`build`, `fix-review`, `fix-tests`} + `Last Verify` ≠ `verify-pass` | `Verify attempts` < 3 → retry `Last stage`; else **Decision N** |
 | 6 | `Last Verify: verify-pass` + `Last verify-pass at: none` | **Stop** — stamp ISO-8601 local timestamp |
 | 7 | **Missing required api/db** | `finalize-lens-plan` *(parent-inline, before Smoke/Adv/lenses/tests)* |
 | 8 | `Last stage: fix-tests` + `verify-pass` + Smoke unpaid/failed | `smoke` |
@@ -214,10 +215,10 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 | 18 | Review clean + `Lens plan` ≠ `none` + any planned `05-lens-*.md` missing/`pending` | Unpaid `lens-*` (parallel if 2+) |
 | 19 | `Lens plan` 2+ + all planned lenses `clean` + `## Merged` missing/`pending` | `merge-findings` |
 | 20 | `test-stale` active (legacy `06` still `success`) | `skip-review` → `smoke`; else `test-full` / `test-lite` |
-| 21 | Legal `skip-review` + Tests success (Gate C bar) | Lenses clean + `merge` ∈ `Gate C approved` → `merge`; else if Lenses clean → `gate-c`; else **Decision N** |
+| 21 | Legal `skip-review` + Tests success (Gate C bar) | Lenses clean + `merge` in `Gate C approved` → `merge`; else if Lenses clean → `gate-c`; else **Decision N** |
 | 22 | Legal `skip-review` + `Smoke source: Smoke-Task` + missing escape pair or stale clear | **Decision N** ([references/verify.md](references/verify.md#skip-review-ordered-recovery)) |
 | 23 | Profile `lite`/`full` + Review clean + Lenses clean + tests not `success` | `test-full` or `test-lite` |
-| 24 | Tests success + Lenses clean + `merge` ∈ `Gate C approved` | `merge` |
+| 24 | Tests success + Lenses clean + `merge` in `Gate C approved` | `merge` |
 | 25 | Tests success + Lenses clean + Gate C unpaid | `gate-c` |
 | 26 | *(Unmatched)* | **Decision N** — do not invent Next |
 
@@ -257,7 +258,7 @@ Before applying success signals: diff changes against `Owned files` and `Pre-dis
 
 ### Clarity-check
 
-If `Clarity? = Yes`: verify ask, `Mode`, and Expected Next are unambiguous and log `clarity-check ok — <Next>` (both IDs for `api|db`). Before `merge`: verify Tests success (Gate C bar), Lenses clean, `Smoke-Task` + escape pair (if `skip-review`), and `merge` ∈ `Gate C approved` + provenance.
+If `Clarity? = Yes`: verify ask, `Mode`, and Expected Next are unambiguous and log `clarity-check ok — <Next>` (both IDs for `api|db`). Before `merge`: verify Tests success (Gate C bar), Lenses clean, `Smoke-Task` + escape pair (if `skip-review`), and `merge` in `Gate C approved` + provenance.
 
 ### After-subagent checklist
 
@@ -277,7 +278,7 @@ Discard subagent transcripts; retain only `00-run.md` and artifacts.
    - On parallel batches (`api|db`, 2+ `lens-*`): remove completed item from `Pending parallel` (set `none` when empty) and wait until `Pending parallel: none` before advancing.
 5. **Update card & chat:** update `Last stage`, `Next`, Result tokens; append 1 terse line to `## Run log` (never prune settle/author/review lines). Reply to user with ≤5 terse lines + artifact path (no fluff, no repeated prompts).
 6. **HITL / caps:** if `Blocked / questions for user` or cap/Decision N, present questions, increment `Round` if Decision N/Grill, and pause routing ([references/hitl.md](references/hitl.md) · [references/spawn-contract.md](references/spawn-contract.md#hitl-re-entry)).
-7. **Re-derive:** run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug>` (or re-evaluate tables) → launch next stage.
+7. **Re-derive:** run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate` (or re-evaluate tables) → launch next stage.
 
 ---
 
