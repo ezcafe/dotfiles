@@ -62,6 +62,8 @@ Run `python3 -B {skill}/scripts/card-ops.py upgrade .my-docs/workflow/<slug> [--
 
 ### Build and Fix scope handoff
 
+Retain the original build comparison and before-images for dirty owned paths across fixes. Pass the cumulative changed paths, baseline and latest fix delta to [reviewers](../my-dev-flow-v3-review/review.md) and lenses. Keep sensitive contents out of logs.
+
 - **Pre-dispatch** (`build`, `fix-review`, `fix-tests`): run `card-ops.py scope <run_dir> --owned "<files from 04-tasks.md>" --git-baseline`; assign ≤1 writer/file/batch.
 - **Post-return:** diff against `Owned files` + `Pre-dispatch baseline`; preserve pre-existing dirty work; route unauthorized out-of-scope edits to Decision N.
 

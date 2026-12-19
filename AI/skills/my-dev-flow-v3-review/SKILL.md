@@ -11,9 +11,11 @@ metadata:
 
 # my-dev-flow-v3-review
 
+For review passes and lenses, apply [the shared review checklist](review.md) after stage gates.
+
 Five-axis review (correctness, readability, architecture, security, performance), structural ambition (delete unnecessary complexity), and behavior-preserving cleanup.
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Gate checks (`adversarial`, `quality`, `code-review-phase`)
 

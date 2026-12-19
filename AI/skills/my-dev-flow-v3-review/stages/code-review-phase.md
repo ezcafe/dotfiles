@@ -2,4 +2,4 @@
 
 Enforce [Gate checks](../SKILL.md#gate-checks-adversarial-quality-code-review-phase).
 
-Bundle Adversarial + Quality passes into `05-review-log.md` (`## Adversarial` and `## Quality`). **Review clean** requires both section Results = `clean` (file-top Result alone never pays). If `review-stale` is active and both are now `clean`, return `candidate clear review-stale`.
+Apply the [shared review checklist](../review.md) for Adversarial and Quality including code-only SOLID in one diff read. Write both `## Adversarial` and `## Quality` in `05-review-log.md` with a Result per section (`clean` | `needs fix`). Both section Results must be `clean` regardless of the file-top Result. If both are clean and `review-stale` is active, return `candidate clear review-stale`.

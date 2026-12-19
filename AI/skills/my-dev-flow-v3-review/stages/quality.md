@@ -2,4 +2,4 @@
 
 Enforce [Gate checks](../SKILL.md#gate-checks-adversarial-quality-code-review-phase).
 
-Five-axis pass: correctness, readability, architecture, security, performance. Flag spaghetti growth, file-size explosions, thin wrappers, and wrong-layer logic. Approval bar: improves code health (not perfection). Write `## Quality` Result (`clean` | `needs fix`) in `05-review-log.md`. If `review-stale` is active and both `## Adversarial` and `## Quality` are now `clean`, return `candidate clear review-stale`.
+Apply the [shared review checklist](../review.md) for Quality including code-only SOLID. Write `## Quality` in `05-review-log.md` with a Result per section (`clean` | `needs fix`). Both section Results must be `clean` regardless of the file-top Result. If both are clean and `review-stale` is active, return `candidate clear review-stale`.
