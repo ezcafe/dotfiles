@@ -26,6 +26,8 @@ mkdir -p "$DEST"
 
 if [[ "$CHECK_ONLY" -eq 1 ]]; then
   drift=0
+  tmp_report="$(mktemp)"
+  trap 'rm -f "$tmp_report"' EXIT
   shopt -s nullglob
   for d in "$SRC"/my-dev-flow "$SRC"/my-dev-flow-*/; do
     [[ -d "$d" ]] || continue
@@ -37,23 +39,31 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
       drift=1
       continue
     fi
-    # Compare trees (exclude junk). Quiet when identical.
+    # Compare trees (exclude junk and eval fixtures). Quiet when identical.
     if ! diff -qr \
       --exclude '.DS_Store' \
       --exclude '__pycache__' \
       --exclude '*.pyc' \
-      "${d%/}" "$dest_dir" >/tmp/sync-to-cursor-check.$$.txt 2>&1; then
+      --exclude 'evals' \
+      "${d%/}" "$dest_dir" >"$tmp_report" 2>&1; then
       echo "drift: ${name}"
-      cat /tmp/sync-to-cursor-check.$$.txt
+      cat "$tmp_report"
       drift=1
     else
       echo "ok: ${name}"
     fi
-    rm -f /tmp/sync-to-cursor-check.$$.txt
+  done
+  for dest_d in "$DEST"/my-dev-flow "$DEST"/my-dev-flow-*/; do
+    [[ -d "$dest_d" ]] || continue
+    name="$(basename "${dest_d%/}")"
+    if [[ ! -f "${SRC}/${name}/SKILL.md" ]]; then
+      echo "stale in discovery (removed from SoT): ${dest_d%/}"
+      drift=1
+    fi
   done
   shopt -u nullglob
   if [[ "$drift" -ne 0 ]]; then
-    echo "FAIL: my-dev-flow* SoT ↔ ~/.cursor/skills drift — run: $0" >&2
+    echo "FAIL: my-dev-flow* SoT ↔ ~/.cursor/skills drift — run: $0 (and prune stale copies)" >&2
     exit 1
   fi
   echo "ok: my-dev-flow* discovery matches SoT"
@@ -64,7 +74,12 @@ count=0
 for d in "$SRC"/*/; do
   name="$(basename "$d")"
   [[ -f "${d}SKILL.md" ]] || continue
-  rsync -a "${d%/}/" "${DEST}/${name}/"
+  rsync -a --delete \
+    --exclude '.DS_Store' \
+    --exclude '__pycache__' \
+    --exclude '*.pyc' \
+    --exclude 'evals' \
+    "${d%/}/" "${DEST}/${name}/"
   count=$((count + 1))
   echo "synced ${name}"
 done

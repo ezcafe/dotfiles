@@ -11,7 +11,7 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 
 ## Pre-Build definitions and routing
 
-- **Ideation paid:** `Notes` has `ideation-confirmed` + user quote provenance, or `ideation-skip` + provenance ([brainstorm.md](brainstorm.md)).
+- **Ideation paid:** `Notes` has `ideation-confirmed` + original quote or playback provenance, or `ideation-skip` + provenance ([brainstorm.md](brainstorm.md)).
 - **Gate A / Skim / Analyze paid:** `01a-gate-a.md`=`ok`, `02-skim.md`=`done` (after Gate A), `02-analysis.md`=`done`.
 - **Grill closed / open:** Closed only by `Notes: grill-skip` (+ provenance) or `02b-grill.md` `Result: frontier-empty`. Else **open**. **Grill unpaid** = `02b-grill.md` missing and no `grill-skip`.
 - **Cold-start carve (Mode `simple`):** None of `{02-analysis.md, 03-design.md, 04-tasks.md}` exist AND (`Grill unpaid` or `Grill closed`). Mid-open is not cold start ([grill.md](grill.md)).
@@ -21,12 +21,13 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 - **Design update unpaid:** Any `03a*`=`needs update`, OR `design-backloop` active without `design-update — settle-gen:<N>` in `## Run log`.
 - **04a ok:** `04-tasks.md` `## Planned tests` has no named case, OR `Notes: 04a-skipped` (+ provenance), OR `04a-tdd-test-review.md`=`clean`.
 - **Gate B settled:** Token (`Gate B approved` + provenance, `gate-b auto — gen:<N>`, or `Build armed: yes — gen:<N>`) matching `Gate B settle gen` ([gate-b.md](gate-b.md)).
-- **Gate B settled after backloop:** `Gate B settled after backloop: yes` (or legacy post-backloop Run-log settle line).
+- **Gate B settled after backloop:** `Gate B settled after backloop: yes` and a settle token valid for the current generation and tier.
 
 | # | Condition | Expected Next |
 |---|-----------|---------------|
 | 1 | `Status` ∈ {`done`, `stopped`} | **Stop** |
-| 2 | **Paused-wait** (`paused` + pending async arm, partial Gate C w/o `merge`, or `waiting — …`) | **Stop — stay paused** |
+| 2 | A Gate C action is recorded as in flight | `gate-c-reconcile`; inspect before any retry or new approval |
+| 2a | **Paused-wait** (`paused` + pending async arm, completed partial Gate C, or `waiting — …`) | **Stop — stay paused** |
 | 3 | `Status: paused` (not paused-wait) | *(fall-through)* |
 | 4 | Mode `simple` + `design-stale` active | **Decision N** (upgrade to `full` first) |
 | 5 | Ideation unpaid | `ideation` |
@@ -44,7 +45,7 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 | 17 | Mode `full` + Design present + required Isolated unpaid | `api-contract-review`, `db-design-review`, or `api\|db` |
 | 18 | Mode `full` + Design present + Isolated paid + not Design clean | `design-review` |
 | 19 | Design clean + `04a` unpaid/dirty | `tdd-review` |
-| 20 | Design clean + `04a ok` + not Gate B settled | `gate-b` |
+| 20 | Design clean + `04a ok` + not Gate B settled | `gate-b`, using the [same risk criteria for both modes](gate-b.md#tier) |
 | 21 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop: yes` | Clear `design-backloop` + set field `N/A` → `build` |
 | 22 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop` ≠ `yes` | `gate-b` |
 | 23 | Design clean + `04a ok` + Gate B settled + no `design-backloop` | `Last stage: build` + `verify-fail` + `Verify attempts` ≥ 3 → **Decision N**; else `build` |
@@ -52,11 +53,11 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 
 ## Post-Build definitions and routing
 
-- **Missing required api/db/security:** `Has API`/`DB` ∈ {`yes`, `unknown`} (non-tiny) or `Has auth/PII/schema` ∈ {`yes`, `unknown`}, and `Lens plan` lacks matching `api`/`db`/`security`.
+- **Missing required lenses:** `Lens plan` lacks `api` or `db` for a non-tiny matching `Has` of `yes`/`unknown`, `security` for matching auth scope or `operational-security`, or `perf` for `performance-check`. Apply the [lens evidence rules](lenses.md#evidence-based-lens-selection) to bring an ineligible `skip-review` profile to `lite` before routing.
 - **Smoke waived (`skip-review` only):** `test-stale` cleared AND user-quoted waiver in `Notes` ↔ `Provenance` (`docs-only`, `smoke-waive`, `gate-c-test-override`). Never waives E1 (`full`+`full`).
-- **Smoke unpaid:** (E1 and `Smoke source` ≠ `Smoke-Task`) OR (`skip-review` and `Smoke source` ≠ `Smoke-Task` and not Smoke waived).
+- **Smoke unpaid:** E1 requires current `Smoke-Task` evidence. `skip-review` requires current `Smoke-Task` evidence or a valid waiver.
 - **Review clean:** Both `05-review-log.md` `## Adversarial` and `## Quality` = `clean`.
-- **Lenses clean:** (`Lens plan: none` + no missing required `api/db`), OR (all planned `05-lens-*.md`=`clean` AND if 2+, `## Merged`=`clean`).
+- **Lenses clean:** all required lenses are planned, all planned `05-lens-*.md` are `clean`, and `## Merged` is `clean` if 2+ lenses are planned.
 - **Tests success (Gate C bar):** `lite`/`full`: `06`=`success`, `Test path last run` matches profile, stale flags cleared. `skip-review`: `Last Verify: verify-pass`, `test-stale` cleared, and (`Smoke-Task` + escape pair) or Smoke waived ([gate-c.md](gate-c.md)).
 
 | # | Condition | Expected Next |
@@ -64,14 +65,14 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 | 1–3 | `done`/`stopped` / **Paused-wait** / non-wait `paused` | **Stop** / **Stop — stay paused** / *(fall-through)* |
 | 4 | `Last stage: merge` + `Result: success` (or `Status: done`) | **Stop** (stamp `Status: done` if unset) |
 | 5 | `Last stage` ∈ {`build`, `fix-review`, `fix-tests`} + `Last Verify` ≠ `verify-pass` | `Verify attempts` < 3 → retry `Last stage`; else **Decision N** |
-| 6 | `Last Verify: verify-pass` + `Last verify-pass at: none` | **Stop** (stamp ISO-8601 local timestamp) |
-| 7 | **Missing required api/db/security** | `finalize-lens-plan` *(parent-inline)* |
+| 6 | `Last Verify: verify-pass` with missing tested revision or invalid timestamp | `verify-revision` |
+| 7 | **Missing required lenses** | `finalize-lens-plan` *(parent-inline)* |
 | 8 | `Last stage: fix-tests` + `verify-pass` + Smoke unpaid/failed | `smoke` |
 | 9 | `Last stage: fix-tests` + `verify-pass` + `06` suite failed | `test-full` or `test-lite` |
 | 10 | Smoke or suite failed (not post-`fix-tests` `verify-pass`) | `fix-tests` |
 | 11 | E1 or `skip-review` + Smoke unpaid | `smoke` |
 | 12 | `Last stage: fix-review` + `verify-pass` + `Adv`/`Quality`/`code-review-phase` unpaid | First unpaid (`adversarial`, `quality`, `code-review-phase`) |
-| 13 | `Last stage: fix-review` + `verify-pass` + `merged-lenses`/`plan-1-lens` | Re-run unpaid `lens-*` (then `merge-findings` if `## Merged` ≠ `clean`) |
+| 13 | `Last stage: fix-review` + `verify-pass` + unpaid planned `lens-*` or unpaid `## Merged` (2+ lenses) | Re-run unpaid `lens-*` (then `merge-findings` if 2+ lenses and `## Merged` ≠ `clean`) |
 | 14 | Any review section = `needs fix` | `fix-review` |
 | 15 | Profile `full` + (`Adv`/`Quality` missing/`pending`, or `review-stale` active) | `adversarial` if `Adv` ≠ `clean`, else `quality` *(reset `clean` sections first on `review-stale`)* |
 | 16 | Profile `lite` + (`code-review-phase` missing/`pending`, or `review-stale` active) | `code-review-phase` |
@@ -79,10 +80,10 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 | 18 | Review clean + `Lens plan` ≠ `none` + unpaid `05-lens-*.md` | Unpaid `lens-*` (parallel if 2+) |
 | 19 | `Lens plan` 2+ + all lenses `clean` + `## Merged` missing/`pending` | `merge-findings` *(skipped when `card-ops.py finish --sync-merged` already stamped `## Merged: clean`)* |
 | 20 | `test-stale` active | `skip-review` → `smoke`; else `test-full` / `test-lite` |
-| 21 | Legal `skip-review` + Tests success (Gate C bar) | Lenses clean + `merge` approved → `merge`; else if Lenses clean → `gate-c`; else **Decision N** |
+| 21 | Legal `skip-review` + Tests success (Gate C bar) | Apply rows 24–25 if Lenses clean; else **Decision N** |
 | 22 | Legal `skip-review` + `Smoke-Task` + missing escape pair/stale clear | **Decision N** ([verify.md](verify.md#skip-review-ordered-recovery)) |
 | 23 | Profile `lite`/`full` + Review clean + Lenses clean + tests ≠ `success` | `test-full` or `test-lite` |
-| 24 | Tests success + Lenses clean + `merge` in `Gate C approved` | `merge` |
+| 24 | Tests success + Lenses clean + a pending approved action for the verified revision | `merge` executes that one action after `gate-c-start` |
 | 25 | Tests success + Lenses clean + Gate C unpaid | `gate-c` |
 | 26 | *(Unmatched)* | **Decision N** |
 
@@ -125,5 +126,6 @@ Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
 | `fix-review` | `my-dev-flow-v3-review` | Findings → code+verify |
 | `test-full` / `test-lite` | `my-dev-flow-v3-test` | `04`+`06` → `06-test-log.md` |
 | `fix-tests` | `my-dev-flow-v3-code` | `06` findings → code+verify |
-| `gate-c` | `parent-inline` | `06`+lenses → approved actions |
-| `merge` | `my-dev-flow-v3-merge` | `Gate C approved` → git/PR/merge |
+| `verify-revision` | `parent-inline` | Repeat Verify and stamp tested revision |
+| `gate-c` / `gate-c-reconcile` | `parent-inline` | Current evidence → approve action targets; in-flight action → inspect and record outcome |
+| `merge` | `my-dev-flow-v3-merge` | In-flight approval → one Git or PR action and receipt |

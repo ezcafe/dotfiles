@@ -2,6 +2,9 @@
 
 ## Intent
 
+- **Why this matters to the user:**
+- **Observable success example:**
+
 ## Goals
 
 ## Non-goals
@@ -14,7 +17,11 @@
 
 ## Shared understanding
 
-- User-stated intent and success condition
-- Inferred assumptions that would change the design or task plan
+- User-stated decisions and preserved behavior
+- Repo facts that resolve ambiguity, with file or source references
+- Agent assumptions that would change the design or task plan, with rationale
 - Open decisions and what each blocks
-- [ ] User confirmed (brainstorm hard-gate)
+
+## Conversation
+
+<!-- When asking for confirmation, append a heading "### Playback N" (starting at 1), then blockquote the exact message shown to the user. Keep prior playbacks and replies. -->

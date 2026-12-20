@@ -2,14 +2,15 @@
 
 ## When to ask the user
 
-Prompt **only when necessary**:
-1. **Ambiguous intent (`ideation`):** ≥2 viable product/scope interpretations not resolvable from codebase ([brainstorm.md](brainstorm.md)).
-2. **Irreversible/conflicting decisions (`grill`):** public contracts, destructive migrations, auth/security boundaries, or conflicting specs ([grill.md](grill.md)).
-3. **High-risk design boundaries (`gate-b`):** `auth/PII/schema` ∈ {`yes`, `unknown`}, `API`/`DB`=`unknown` (non-tiny), `design-backloop`, or breaking/destructive change ([gate-b.md](gate-b.md)).
-4. **Shared Git actions (`gate-c`):** always before `commit`, `push`, `PR`, or `merge` ([gate-c.md](gate-c.md)).
-5. **Unrecoverable blockers (`Decision N`):** 3x failures, unauthorized out-of-scope edits, rule conflicts, or missing independent model family.
+**Confidence × Impact rule:** auto-proceed when confidence is **high** and the choice is **reversible** (log `[assumed — reversible]` in the artifact). Prompt the user **only when confidence is low, the decision is complex, or impact is irreversible**:
 
-Never interrupt for routine defaults, reversible internal choices, `04a` TDD review, objective `tiny-contract-tweak`, or low-risk `gate-b` runs.
+1. **Low-confidence / ambiguous intent (`ideation`):** ≥2 genuinely viable interpretations not resolvable from the repo, or a risky/irreversible assumption ([brainstorm.md](brainstorm.md)).
+2. **Complex / irreversible decisions (`grill`):** breaking public contracts, destructive migrations, new auth/security boundaries, conflicting specs, or low-confidence trade-offs ([grill.md](grill.md)).
+3. **Blocking Gate B (`gate-b`):** ask only on [blocking Gate B routes](gate-b.md#tier) (`Confidence: low`, new auth boundary, unknown API/DB, breaking/destructive, or unverified backloop).
+4. **Blocking Gate C (`gate-c`):** `merge` to shared/default branches, non-draft/risky PRs, low-confidence runs, and release/auth/DB changes ([gate-c.md](gate-c.md)). Reversible feature-branch `commit`, `push`, and **draft** `pr` may auto-run when eligible.
+5. **Unrecoverable blockers (`Decision N`):** 3× failures, unauthorized out-of-scope edits, rule conflicts, or missing independent model family.
+
+Never interrupt for routine defaults, reversible internal choices, `04a` TDD review, objective `tiny-contract-tweak`, or eligible auto Gate B / auto Gate C runs.
 
 ## Ownership (Orchestrated vs Solo)
 
@@ -19,11 +20,11 @@ Never interrupt for routine defaults, reversible internal choices, `04a` TDD rev
 ### Parent-only fields on `00-run.md`
 
 - `Status`, `Last stage`, `Next`, `Round`, `Pending parallel`, `Pre-dispatch baseline`, `Owned files`, `Author families`
-- `Gate B settle gen`, `Gate B approved`, `Build armed`, `Gate B settled after backloop`, `gate-b auto — gen:<N>`
-- `Gate C approved`, `Has UI / API / DB / auth/PII/schema`, `Review profile` drops
-- `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`, `Verify attempts`
+- `Gate B settle gen`, `Gate B approved`, `Build armed`, `Gate B settled after backloop`, `Backloop auto evidence`, `gate-b auto — gen:<N>`
+- `Gate C approved`, `Gate C revision`, `Gate C execution`, `Has UI / API / DB / auth/PII/schema`, `Review profile` drops
+- `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`, `Last verify revision`, `Verify attempts`
 - `Stale flags`: `design-stale` (`full` only), `design-backloop`, `review-stale`, `test-stale`, `waiting — <reason>`
-- `Notes` / `Provenance` tokens: `ideation-confirmed`, `ideation-skip`, `grill-skip`, `04a-skipped`, `tiny-contract-tweak — …`, `has-flip — …`, `smoke-pass`, `smoke re-run`, `docs-only`, `smoke-waive`, `gate-c-test-override`
+- `Notes` / `Provenance` tokens: `ideation-confirmed`, `ideation-skip`, `grill-skip`, `04a-skipped`, `tiny-contract-tweak — …`, `has-flip — …`, `operational-security`, `performance-check`, `reuse-existing-auth`, `smoke-pass`, `smoke re-run`, `docs-only`, `smoke-waive`, `gate-c-test-override`
 
 ## Solo subflow entry
 
@@ -41,8 +42,11 @@ Never invent quotes; use canonical `kebab-case` tokens via `card-ops.py note` (o
 | `Gate B approved` / `Gate C approved` | `gate-b-approved` / `gate-c-approved` | `user: "<exact words ≥12 chars>"` |
 | `docs-only` / `smoke-waive` / `gate-c-test-override` | same key | `user: "<exact words ≥12 chars>"` |
 | `smoke-pass` | `smoke-pass-rerun` | `evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>` |
-| `ideation-confirmed` | `ideation-confirmed` | `user: "<exact words ≥12 chars>"` (HITL reply or clear prompt at Step 0) |
-| `ideation-skip` / `grill-skip` | same key | `user: "<≥12 chars>"` or skip evidence |
+| `ideation-confirmed` | `ideation-confirmed` | Clear request quote or legacy confirmation quote `user: "<exact words ≥12 chars>"`. For a new playback confirmation, `evidence: 01-idea.md#playback-N` with the exact playback and verbatim affirmative reply under that heading. |
+| `ideation-skip` / `grill-skip` / `04a-skipped` | same key | `user: "<≥12 chars>"` or skip evidence |
+| `operational-security` / `performance-check` | same key | `evidence: <path and control or workload>` |
+| `reuse-existing-auth` | `reuse-existing-auth` | `evidence: <existing auth guard path reused>` |
+| `gate-c-auto` *(Provenance only)* | `gate-c-auto` | `evidence: <confidence + checks summary>` (forbids `merge`; draft PR only) |
 | `tiny-contract-tweak — <reason>` | `tiny-contract-tweak` | `evidence: <scope summary>` (or user quote) |
 | `gate-b auto — gen:<N>` / `Build armed: yes — gen:<N>` | *(token / field)* | Matching current `Gate B settle gen` |
 
@@ -53,6 +57,7 @@ Present **Decision N** with `Option 1` / `Option 2` / `Option 3` (**What / Examp
 | Trigger | Action |
 |---------|--------|
 | Gate A escalates / `verify-fail` ×3 / fix ×3 / out-of-scope edit | Ask Decision N |
+| Build executor unavailable while `build` remains legal | Offer [inline Build recovery](spawn-contract.md#inline-build-recovery) through Decision N |
 | Design backloop / Mid-run upgrade | [design-backloop.md](design-backloop.md) / [SKILL.md — Mid-run Upgrade](../SKILL.md#mid-run-upgrade) |
 | User asks `skip-review` when `full` or `auth=yes` | Ask Decision N (stay vs `simple`+`skip-review` iff all 4 `Has`=`no`); non-auth `Has=yes` auto-upgrades to `lite` |
 | `skip-review` missing Smoke or escape | [verify.md](verify.md#skip-review-ordered-recovery) |

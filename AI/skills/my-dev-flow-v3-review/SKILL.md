@@ -5,7 +5,7 @@ description: >-
   merge-findings, and fix-review after Build. Use for my-dev-flow-v3-review.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
-  version: "3.1"
+  version: "3.2"
   spec: "https://agentskills.io"
 ---
 
@@ -15,12 +15,12 @@ For review passes and lenses, apply [the shared review checklist](review.md) aft
 
 Five-axis review (correctness, readability, architecture, security, performance), structural ambition (delete unnecessary complexity), and behavior-preserving cleanup.
 
-**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. On `profile=lite` with `Has auth=no` and a small diff, the parent may bundle `code-review-phase`, ≤1 lens, and `test-lite` into one independent verifier subagent (same non-Code LLM family). Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Gate checks (`adversarial`, `quality`, `code-review-phase`)
 
 Check in order and hard-stop if unmet:
-1. Required `api`/`db`/`security` missing from `Lens plan` (and no `tiny-contract-tweak` for `api`/`db`) → `Result: blocked — missing required api/db/security` ([lenses.md](../my-dev-flow-v3/references/lenses.md)).
+1. Required `api`/`db`/`security`/`perf` missing from `Lens plan` (and no `tiny-contract-tweak` for `api`/`db`) → `Result: blocked — missing required api/db/security/perf` ([lenses.md](../my-dev-flow-v3/references/lenses.md)).
 2. E1 (`full`+`full`) and `Smoke source` ≠ `Smoke-Task` → `Result: blocked — Smoke unpaid` ([verify.md](../my-dev-flow-v3/references/verify.md)).
 3. Any planned lens is `needs fix` → hard-stop so parent routes to `fix-review`.
 

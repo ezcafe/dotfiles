@@ -6,7 +6,8 @@ These human-readable walkthroughs show how `my-dev-flow-v3` routes real scenario
 |---------|---------------------|
 | [simple-bugfix.md](simple-bugfix.md) | Mode `simple` + `lite`: seeding `00-run.md`, Parent-relay ideation, `design-phase`, Gate B `auto`, Build, review, tests, and Gate C. |
 | [simple-skip-review.md](simple-skip-review.md) | Legal `skip-review` path (`Has` all `no`), independent `Smoke-Task`, `smoke-pass` ↔ `smoke-pass-rerun` escape pair, and Decision N splits. |
-| [full-api-db.md](full-api-db.md) | Mode `full` + `full` with parallel `api\|db` design reviews, `tdd-review`, blocking Gate B, `finalize-lens-plan`, and E1 Smoke before Adversarial. |
+| [full-api-db.md](full-api-db.md) | Mode `full` + `full` with parallel `api\|db` design reviews, `tdd-review`, auto Gate B, `finalize-lens-plan`, and E1 Smoke before Adversarial. |
+| [pressure-scenarios.md](pressure-scenarios.md) | Fresh-context checks for Build resume, stale acceptance evidence, and partial Git approval. |
 | [prefer-order-pre-build.md](prefer-order-pre-build.md) | Concrete Pre-Build routing cases: Grill before Design, cold-start carve vs mid-open, `tdd-review` checks, and `design-stale` upgrade chains. |
 | [prefer-order-post-build.md](prefer-order-post-build.md) | Concrete Post-Build routing cases: `fix-tests` before re-smoke, lens `needs fix` → `fix-review`, `merge-findings`, and `review-stale` priority. |
 | [smoke-fail-fix-resmoke.md](smoke-fail-fix-resmoke.md) | Handling a failed Smoke check: `smoke-fail` → `fix-tests` (`verify-pass`) → re-running `smoke` cleanly. |

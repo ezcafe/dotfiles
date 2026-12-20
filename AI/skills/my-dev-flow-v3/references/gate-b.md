@@ -19,10 +19,12 @@ Risk-gated in both Mode `simple` and Mode `full`:
 
 | Scope / Risk | Tier |
 |--------------|------|
-| `auth=no`, `API`/`DB` ≠ `unknown` (or `tiny-contract-tweak`), no `design-backloop`, no `gate-b-blocking` / `breaking-change` / `destructive-migration` note | Auto (`Has UI` excluded) |
-| `auth` ∈ {`yes`, `unknown`}, non-tiny `API`/`DB` = `unknown`, `design-backloop` active, or breaking/destructive/explicit-blocking note | Blocking |
+| `auth=no`, `API`/`DB` ≠ `unknown` (or `tiny-contract-tweak`), `Confidence` ≠ `low`, no `design-backloop`, no `gate-b-blocking` / `breaking-change` / `destructive-migration` note | Auto (`Has UI` excluded) |
+| `auth=yes` reusing an existing repo auth guard (`Notes: reuse-existing-auth` + provenance), `Confidence` ≠ `low`, non-breaking, no `design-backloop`, clean independent Design Review | Auto |
+| Active `design-backloop`, all `Has` values known, `auth=no`, no breaking/destructive/explicit-blocking note, and [current backloop evidence](design-backloop.md#automatic-gate-b-settlement) | Auto after renewed review and clean `04a` if tests are planned |
+| `Confidence: low`, `auth=unknown`, new/changed `auth=yes` boundary (without `reuse-existing-auth`), non-tiny `API`/`DB` = `unknown`, breaking/destructive/explicit-blocking note, or any other backloop | Blocking |
 
-Async-notify: allowed on auto paths when user requests a veto window.
+Async-notify: allowed on the same eligible routes as Auto when the user requests a veto window.
 
 ## Parent execution (`gate-b`)
 

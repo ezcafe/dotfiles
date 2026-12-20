@@ -17,9 +17,12 @@
 - **Gate B settle gen:** 0
 - **Gate B approved:** none
 - **Gate C approved:** none
+- **Gate C revision:** none
+- **Gate C execution:** none
 - **Last Verify:** pending
 - **Last verify-pass at:** none
 - **Last verify settle-gen:** none
+- **Last verify revision:** none
 - **Verify attempts:** 0
 - **Lens plan:** none
 - **Stale flags:** none

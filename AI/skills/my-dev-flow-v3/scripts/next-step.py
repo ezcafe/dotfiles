@@ -11,111 +11,32 @@ import re
 import sys
 from typing import Any
 
+_SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 
-SKILL_MAP = {
-    "ideation": "my-dev-flow-v3-design",
-    "gate-a": "my-dev-flow-v3-design",
-    "skim": "my-dev-flow-v3-design",
-    "analyze": "my-dev-flow-v3-design",
-    "grill": "my-dev-flow-v3-design",
-    "design": "my-dev-flow-v3-design",
-    "design-phase": "my-dev-flow-v3-design",
-    "design-update": "my-dev-flow-v3-design",
-    "api-contract-review": "my-dev-flow-v3-design-review",
-    "db-design-review": "my-dev-flow-v3-design-review",
-    "api|db": "my-dev-flow-v3-design-review",
-    "design-review": "my-dev-flow-v3-design-review",
-    "design-verify-phase": "my-dev-flow-v3-design-review",
-    "tdd-review": "my-dev-flow-v3-design-review",
-    "build": "my-dev-flow-v3-code",
-    "fix-tests": "my-dev-flow-v3-code",
-    "adversarial": "my-dev-flow-v3-review",
-    "quality": "my-dev-flow-v3-review",
-    "code-review-phase": "my-dev-flow-v3-review",
-    "merge-findings": "my-dev-flow-v3-review",
-    "fix-review": "my-dev-flow-v3-review",
-    "smoke": "my-dev-flow-v3-test",
-    "test-full": "my-dev-flow-v3-test",
-    "test-lite": "my-dev-flow-v3-test",
-    "merge": "my-dev-flow-v3-merge",
-    "gate-b": "parent-inline",
-    "gate-c": "parent-inline",
-    "finalize-lens-plan": "parent-inline",
-}
-
-ALL_LENS_IDS = {"api", "db", "security", "perf", "memory"}
-VALID_MODES = {"simple", "full"}
-VALID_PROFILES = {"full", "lite", "skip-review"}
-VALID_HAS = {"yes", "no", "unknown"}
-VALID_STATUSES = {"running", "paused", "stopped", "done"}
-
-
-def clean_token(raw: str, *, lower: bool = True) -> str:
-    val = re.sub(r"<!--.*?-->", "", raw).strip()
-    if len(val) >= 2 and val.startswith("`") and val.endswith("`"):
-        val = val[1:-1].strip()
-    if "|" in val:
-        return "pending"
-    return val.lower() if lower else val
-
-
-def parse_card(text: str) -> tuple[dict[str, str], list[str]]:
-    fields: dict[str, str] = {}
-    run_log: list[str] = []
-    in_run_log = False
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.lower().startswith("## run log"):
-            in_run_log = True
-            continue
-        if in_run_log:
-            if line.startswith("## "):
-                in_run_log = False
-            elif line:
-                run_log.append(line)
-            continue
-        m = re.match(r"^-\s*\*\*([^*]+):\*\*\s*(.*)$", line)
-        if m:
-            fields[m.group(1).strip().lower()] = m.group(2).strip()
-    return fields, run_log
-
-
-def parse_has(fields: dict[str, str]) -> dict[str, str]:
-    raw = fields.get("has ui / api / db / auth/pii/schema", "unknown | unknown | unknown | unknown")
-    parts = [p.strip().lower() for p in raw.split("|")]
-    while len(parts) < 4:
-        parts.append("unknown")
-    return {
-        "ui": parts[0],
-        "api": parts[1],
-        "db": parts[2],
-        "auth": parts[3],
-    }
-
-
-def first_result(path: pathlib.Path, heading: str | None = None) -> str | None:
-    if not path.is_file():
-        return None
-    text = path.read_text(encoding="utf-8")
-    if heading is not None:
-        pat = re.compile(rf"^##\s+{re.escape(heading)}\b.*?(?=^##\s|\Z)", re.M | re.S | re.I)
-        m = pat.search(text)
-        if not m:
-            return None
-        text = m.group(0)
-    m = re.search(r"^\*\*Result:\*\*\s*(.+)$", text, re.M | re.I)
-    if not m:
-        return None
-    return clean_token(m.group(1), lower=True)
-
-
-def field_in_file(path: pathlib.Path, label: str) -> str | None:
-    if not path.is_file():
-        return None
-    m = re.search(rf"^\*\*{re.escape(label)}:\*\*\s*(.+)$", path.read_text(encoding="utf-8"), re.M | re.I)
-    if not m:
-        return None
-    return clean_token(m.group(1), lower=False)
+from _card_lib import (
+    ALL_LENS_IDS,
+    GATE_C_ACTIONS,
+    SKILL_MAP,
+    VALID_HAS,
+    VALID_MODES,
+    VALID_PROFILES,
+    VALID_STATUSES,
+    build_prompt_payload,
+    clean_token,
+    field_in_file,
+    first_result,
+    format_prompt_block,
+    gate_c_ledger,
+    has_note,
+    has_provenance,
+    parse_card,
+    parse_has,
+    parse_lens_plan,
+    parse_tokens,
+    skill_for,
+)
 
 
 def has_planned_tests(path: pathlib.Path) -> bool:
@@ -139,7 +60,8 @@ def has_planned_tests(path: pathlib.Path) -> bool:
                 return True
         elif line.startswith(("-", "*")):
             body = re.sub(r"^[-*]\s*", "", line).strip()
-            if body and body.lower() not in {"n/a", "none", "-"}:
+            body_plain = re.sub(r"\*+", "", body).strip().lower()
+            if body_plain and not re.match(r"^(?:n/a|none|-)(?:\b|[:—-])", body_plain):
                 return True
     return False
 
@@ -159,39 +81,28 @@ def parse_iso_dt(raw: str | None) -> dt.datetime | None:
     return parsed
 
 
-def is_test_log_before_verify(test_log: pathlib.Path, fields: dict[str, str]) -> bool:
+def test_evidence_error(test_log: pathlib.Path, fields: dict[str, str], *, smoke: bool = False) -> str | None:
+    stamp, revision_label = ("Smoke updated", "Smoke revision") if smoke else ("Updated", "Verified revision")
     verify_dt = parse_iso_dt(fields.get("last verify-pass at"))
-    updated_dt = parse_iso_dt(field_in_file(test_log, "Updated"))
+    updated_dt = parse_iso_dt(field_in_file(test_log, stamp))
     if verify_dt is None or updated_dt is None:
-        return False
-    return updated_dt < verify_dt
-
-
-def parse_tokens(raw: str) -> set[str]:
-    if not raw:
-        return set()
-    tokens = {t.strip().lower() for t in re.split(r"[,|]", raw) if t.strip()}
-    return {t for t in tokens if t not in {"none", "n/a", "-"}}
-
-
-def parse_lens_plan(raw: str) -> list[str]:
-    if not raw or raw.strip().lower() in {"none", "n/a"}:
-        return []
-    return [t.strip().lower() for t in re.split(r"[,|\s]+", raw) if t.strip().lower() in ALL_LENS_IDS]
+        return f"06-test-log.md {stamp} and Last verify-pass at must be valid timestamps"
+    if updated_dt < verify_dt:
+        return f"06-test-log.md {stamp} is older than Last verify-pass at; mark test-stale and re-run"
+    revision = fields.get("last verify revision", "")
+    if revision.lower() in {"", "none"} or field_in_file(test_log, revision_label) != revision:
+        return f"06-test-log.md {revision_label} must match Last verify revision"
+    return None
 
 
 def active_stale_flags(fields: dict[str, str]) -> set[str]:
     stale = parse_tokens(fields.get("stale flags", ""))
-    notes = fields.get("notes", "").lower()
-    for flag in ("design-stale", "design-backloop", "review-stale", "test-stale"):
-        if re.search(rf"(?<![a-z0-9-]){re.escape(flag)}(?![a-z0-9-])", notes):
-            stale.add(flag)
+    if "stale flags" not in fields:
+        note_tokens = parse_tokens(fields.get("notes", ""))
+        for flag in ("design-stale", "design-backloop", "review-stale", "test-stale"):
+            if any(re.match(rf"^{re.escape(flag)}(?:\b|\s+[—-])", tok) for tok in note_tokens):
+                stale.add(flag)
     return stale
-
-
-def has_note(fields: dict[str, str], prefix: str) -> bool:
-    notes = fields.get("notes", "").lower()
-    return bool(re.search(rf"(?<![a-z0-9-]){re.escape(prefix.lower())}(?![a-z0-9-])", notes))
 
 
 def has_note_with_alias(
@@ -208,53 +119,36 @@ def has_note_with_alias(
     return False
 
 
-def has_provenance(fields: dict[str, str], key: str) -> bool:
-    prov = fields.get("provenance", "").lower()
-    return bool(re.search(rf"(?<![a-z0-9-]){re.escape(key.lower())}(?![a-z0-9-])", prov))
-
-
-def is_paused_wait(fields: dict[str, str]) -> bool:
+def is_paused_wait(fields: dict[str, str], *, allow_gate_c_approval: bool = False) -> bool:
     if fields.get("status", "").lower() != "paused":
         return False
     armed = fields.get("build armed", "").lower()
     if any(tok in armed for tok in ("async", "pending", "waiting")) and not armed.startswith("yes"):
         return True
     gate_c = parse_tokens(fields.get("gate c approved", ""))
-    if gate_c and "merge" not in gate_c:
+    if not allow_gate_c_approval and gate_c and "merge" not in gate_c:
         return True
-    notes = fields.get("notes", "").lower()
-    if "waiting —" in notes or "waiting -" in notes:
-        return True
-    return False
-
-
-def is_gate_b_settled(fields: dict[str, str], run_log: list[str], gen: int) -> bool:
-    gen_tag = f"gen:{gen}"
-    gate_b = fields.get("gate b approved", "").lower()
-    if gate_b.startswith("yes") and has_provenance(fields, "gate-b-approved"):
-        if gen_tag in gate_b or gen_tag in " ".join(run_log).lower():
-            return True
-    armed = fields.get("build armed", "").lower()
-    if armed.startswith("yes") and (
-        gen_tag in armed or any(gen_tag in l.lower() and "arm" in l.lower() for l in run_log)
-    ):
-        return True
-    notes = fields.get("notes", "").lower()
-    auto_tok = f"gate-b auto — {gen_tag}"
-    auto_tok_ascii = f"gate-b auto - {gen_tag}"
-    if auto_tok in notes or auto_tok_ascii in notes:
-        return True
-    if any((auto_tok in l.lower() or auto_tok_ascii in l.lower()) for l in run_log):
+    note_tokens = parse_tokens(fields.get("notes", ""))
+    if any(tok.startswith(("waiting —", "waiting -")) for tok in note_tokens):
         return True
     return False
 
 
-def skill_for(stage: str) -> str:
-    if stage.startswith("lens-") or (
-        "|" in stage and all(part.startswith("lens-") for part in stage.split("|"))
-    ):
-        return "my-dev-flow-v3-review"
-    return SKILL_MAP.get(stage, "none")
+def is_gate_b_settled(fields: dict[str, str], run_log: list[str], gen: int, *, allow_auto: bool = True) -> bool:
+    approved = {f"yes {dash} gen:{gen}" for dash in ("—", "-")}
+    auto = {f"gate-b auto {dash} gen:{gen}" for dash in ("—", "-")}
+    return (
+        (fields.get("gate b approved", "").lower() in approved and has_provenance(fields, "gate-b-approved"))
+        or (allow_auto and (
+            fields.get("build armed", "").lower() in approved
+            or bool(auto & parse_tokens(fields.get("notes", "")))
+            or any(log_event(line) in auto for line in run_log)
+        ))
+    )
+
+
+def log_event(line: str) -> str:
+    return re.sub(r"^-\s+(?:\*\*\d{2}:\d{2}\*\*\s*·\s*)?", "", line.lower())
 
 
 def is_merge_succeeded(fields: dict[str, str], run_log: list[str]) -> bool:
@@ -262,13 +156,18 @@ def is_merge_succeeded(fields: dict[str, str], run_log: list[str]) -> bool:
         return True
     if fields.get("last stage", "").lower() != "merge":
         return False
+    try:
+        ledger = gate_c_ledger(fields)
+    except ValueError:
+        ledger = {}
+    if ledger:
+        return ledger.get("merge", {}).get("state") == "success"
     if fields.get("last result", "").lower() == "success":
         return True
+    # Legacy fallback (no Gate C execution ledger): require an exact structured event line.
     for line in run_log:
-        low = line.lower()
-        if "merge" in low and ("success" in low or "candidate status: done" in low):
-            if not any(bad in low for bad in ("abort", "fail", "stale", "blocked")):
-                return True
+        if re.fullmatch(r"merge\s*·\s*(?:success|candidate status:\s*done)", log_event(line).strip()):
+            return True
     return False
 
 
@@ -293,18 +192,28 @@ def validate_invariants(
             errors.append(f"Invalid Has '{k}' value: '{v}' (expected yes | no | unknown)")
     if status not in VALID_STATUSES:
         errors.append(f"Invalid Status: '{fields.get('status', '')}' (expected running | paused | stopped | done)")
-    if settle_gen is None:
-        errors.append(f"Invalid Gate B settle gen: '{fields.get('gate b settle gen', '')}'")
-    if verify_attempts is None:
-        errors.append(f"Invalid Verify attempts: '{fields.get('verify attempts', '')}'")
+    if settle_gen is None or settle_gen < 0:
+        errors.append(f"Invalid Gate B settle gen: '{fields.get('gate b settle gen', '')}' (expected integer >= 0)")
+    if verify_attempts is None or verify_attempts < 0:
+        errors.append(f"Invalid Verify attempts: '{fields.get('verify attempts', '')}' (expected integer >= 0)")
 
     gate_b = fields.get("gate b approved", "").lower()
     if gate_b.startswith("yes") and not has_provenance(fields, "gate-b-approved"):
         errors.append("Gate B approved is 'yes' without Provenance: gate-b-approved")
 
     gate_c = parse_tokens(fields.get("gate c approved", ""))
-    if gate_c and not has_provenance(fields, "gate-c-approved"):
-        errors.append("Gate C approved is non-empty without Provenance: gate-c-approved")
+    has_gc_approved = has_provenance(fields, "gate-c-approved")
+    has_gc_auto = has_provenance(fields, "gate-c-auto")
+    if gate_c and not (has_gc_approved or has_gc_auto):
+        errors.append("Gate C approved is non-empty without Provenance: gate-c-approved or gate-c-auto")
+    if "merge" in gate_c and not has_gc_approved:
+        errors.append("Gate C 'merge' always requires explicit Provenance: gate-c-approved")
+    try:
+        ledger = gate_c_ledger(fields)
+        if ledger and (not gate_c <= ledger.keys() or fields.get("gate c revision", "none") in {"", "none"}):
+            errors.append("Gate C execution requires a target for each approved action and a revision")
+    except ValueError:
+        errors.append("Invalid Gate C execution ledger")
 
     note_prov_pairs = [
         ("ideation-confirmed", ("ideation-confirmed",), "ideation-confirmed"),
@@ -315,6 +224,9 @@ def validate_invariants(
         ("smoke-waive", (), "smoke-waive"),
         ("gate-c-test-override", (), "gate-c-test-override"),
         ("smoke-pass", (), "smoke-pass-rerun"),
+        ("operational-security", (), "operational-security"),
+        ("performance-check", (), "performance-check"),
+        ("reuse-existing-auth", (), "reuse-existing-auth"),
     ]
     for canon, aliases, prov_key in note_prov_pairs:
         if (has_note(fields, canon) or any(has_note(fields, a) for a in aliases)) and not has_provenance(fields, prov_key):
@@ -332,6 +244,8 @@ def validate_invariants(
     if "review-stale" in stale and profile != "skip-review":
         review_log = run_dir / "05-review-log.md"
         for sec in ("Adversarial", "Quality", "Merged"):
+            if sec == "Adversarial" and profile == "full" and fields.get("last stage") == "adversarial":
+                continue
             if first_result(review_log, sec) == "clean":
                 errors.append(f"review-stale is active while 05-review-log.md ## {sec} is still 'clean'")
         for p in sorted(run_dir.glob("05-lens-*.md")):
@@ -343,19 +257,24 @@ def validate_invariants(
         if first_result(test_log) == "success":
             errors.append("test-stale is active while 06-test-log.md Result is still 'success'")
         if (field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task":
-            errors.append("test-stale is active while 06-test-log.md Smoke source is still 'Smoke-Task'")
+            smoke_error = test_evidence_error(test_log, fields, smoke=True)
+            if smoke_error:
+                errors.append(f"test-stale is active with invalid Smoke evidence: {smoke_error}")
     else:
         test_log = run_dir / "06-test-log.md"
-        if is_test_log_before_verify(test_log, fields) and (
-            first_result(test_log) == "success"
-            or (field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task"
+        for due, smoke in (
+            (first_result(test_log) == "success", False),
+            ((field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task", True),
         ):
-            errors.append("06-test-log.md Updated is older than Last verify-pass at; mark test-stale and re-run")
+            if due:
+                error = test_evidence_error(test_log, fields, smoke=smoke)
+                if error and "older than" in error:
+                    errors.append(error)
 
     return errors
 
 
-def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
+def evaluate(run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_gate_c_approval: bool = False) -> dict[str, Any]:
     run_file = run_dir / "00-run.md"
     if not run_file.is_file():
         return {
@@ -421,12 +340,18 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "warnings": warnings,
             "validation_errors": validation_errors,
         }
-    if profile == "skip-review" and any(has[k] in {"yes", "unknown"} for k in ("ui", "api", "db", "auth")):
+    skip_review_blocker = None
+    if profile == "skip-review":
+        if any(flag != "no" for flag in has.values()):
+            skip_review_blocker = "skip-review requires UI, API, DB, and auth/PII/schema to all be explicitly 'no'"
+        elif has_note(fields, "operational-security") or has_note(fields, "performance-check"):
+            skip_review_blocker = "Operational security or performance evidence requires the lite review profile"
+    if skip_review_blocker:
         return {
             "phase": "safety",
             "next": "Stop — illegal skip-review",
             "skill": "none",
-            "reason": "skip-review requires UI, API, DB, and auth/PII/schema to all be explicitly 'no'",
+            "reason": skip_review_blocker,
             "blocked_by": ["illegal skip-review"],
             "warnings": warnings,
             "validation_errors": validation_errors,
@@ -442,7 +367,18 @@ def evaluate(run_dir: pathlib.Path) -> dict[str, Any]:
             "warnings": warnings,
             "validation_errors": validation_errors,
         }
-    if is_paused_wait(fields):
+    try:
+        pending_action = next((action for action, entry in gate_c_ledger(fields).items() if entry["state"] == "running"), None)
+    except ValueError:
+        pending_action = None
+    if pending_action:
+        return {
+            "phase": "post-build", "next": "gate-c-reconcile", "skill": "parent-inline",
+            "reason": f"Check the recorded {pending_action} target for a completed action before retrying",
+            "blocked_by": ["Gate C action in flight"], "warnings": warnings, "validation_errors": validation_errors,
+        }
+    pause_fields = {**fields, "build armed": ""} if allow_pending_arm else fields
+    if is_paused_wait(pause_fields, allow_gate_c_approval=allow_gate_c_approval):
         return {
             "phase": "terminal",
             "next": "Stop — stay paused",
@@ -509,10 +445,14 @@ def eval_pre_build(
     warnings: list[str],
     validation_errors: list[str],
 ) -> dict[str, Any]:
+    backloop = "design-backloop" in stale
+    confidence = fields.get("confidence", "").strip().lower()
+    reuse_auth = has_note(fields, "reuse-existing-auth") and has_provenance(fields, "reuse-existing-auth")
+    auth_blocks = has["auth"] == "unknown" or (has["auth"] == "yes" and not (reuse_auth and confidence != "low"))
     gate_b_blocking = (
-        has["auth"] in {"yes", "unknown"}
+        auth_blocks
+        or confidence == "low"
         or (not tiny and (has["api"] == "unknown" or has["db"] == "unknown"))
-        or "design-backloop" in stale
         or any(has_note(fields, tok) for tok in ("gate-b-blocking", "breaking-change", "destructive-migration"))
     )
     gate_b_tier = "blocking" if gate_b_blocking else "auto"
@@ -598,7 +538,7 @@ def eval_pre_build(
 
     backloop_tag = f"design-update — settle-gen:{settle_gen}"
     backloop_tag_ascii = f"design-update - settle-gen:{settle_gen}"
-    backloop_paid = any(backloop_tag in l.lower() or backloop_tag_ascii in l.lower() for l in run_log)
+    backloop_paid = any(log_event(line) in {backloop_tag, backloop_tag_ascii} for line in run_log)
     any_needs_update = "needs update" in {overall_03a, api_03a, db_03a}
     design_update_unpaid = any_needs_update or ("design-backloop" in stale and not backloop_paid)
 
@@ -655,7 +595,12 @@ def eval_pre_build(
         return res("tdd-review", "04-tasks.md has Planned tests and 04a-tdd-test-review.md is unpaid/dirty")
 
     # Gate B checks (Rows 20-23)
-    settled = is_gate_b_settled(fields, run_log, settle_gen)
+    if backloop:
+        evidence = fields.get("backloop auto evidence", "")
+        current_evidence = re.fullmatch(rf"gen:{settle_gen} — \S.*", evidence)
+        if not current_evidence or "unknown" in has.values() or (planned_tests and res_04a != "clean"):
+            gate_b_tier = "blocking"
+    settled = is_gate_b_settled(fields, run_log, settle_gen, allow_auto=gate_b_tier == "auto")
     if design_clean and ok_04a and not settled:
         return res("gate-b", f"Design clean and 04a ok; Gate B not settled for gen:{settle_gen}")
 
@@ -701,7 +646,7 @@ def eval_post_build(
 
     last_stage = fields.get("last stage", "").strip().lower()
     last_verify = fields.get("last verify", "").strip().lower()
-    last_verify_at = fields.get("last verify-pass at", "none").strip().lower()
+    last_verify_at = fields.get("last verify-pass at", "none").strip()
 
     # Row 4: merge already succeeded
     if is_merge_succeeded(fields, run_log):
@@ -712,10 +657,10 @@ def eval_post_build(
         if verify_attempts >= 3:
             return res("Decision N", f"{last_stage or 'build'} failed verification {verify_attempts} times (>= 3)", ["verify-fail cap reached"])
         return res(last_stage or "build", f"Last Verify is '{last_verify or 'pending'}' (attempt {verify_attempts}/3; retry)")
-    if last_verify_at in {"", "none"}:
-        return res("Stop", "Last Verify is verify-pass but Last verify-pass at is 'none' — stamp ISO-8601 timestamp first")
+    if parse_iso_dt(last_verify_at) is None or fields.get("last verify revision", "none") in {"", "none"}:
+        return res("verify-revision", "Re-run Verify and record a timestamp and the tested revision")
 
-    # Row 7: missing required api/db/security in Lens plan
+    # Row 7: missing required lenses in Lens plan
     lens_plan = parse_lens_plan(fields.get("lens plan", "none"))
     missing_req = []
     if not tiny:
@@ -723,8 +668,10 @@ def eval_post_build(
             missing_req.append("api")
         if has["db"] in {"yes", "unknown"} and "db" not in lens_plan:
             missing_req.append("db")
-    if has["auth"] in {"yes", "unknown"} and "security" not in lens_plan:
+    if (has["auth"] in {"yes", "unknown"} or has_note(fields, "operational-security")) and "security" not in lens_plan:
         missing_req.append("security")
+    if has_note(fields, "performance-check") and "perf" not in lens_plan:
+        missing_req.append("perf")
     if missing_req:
         return res("finalize-lens-plan", f"Lens plan missing required lenses: {', '.join(missing_req)}")
 
@@ -732,6 +679,8 @@ def eval_post_build(
     test_res = first_result(test_log)
     smoke_source = (field_in_file(test_log, "Smoke source") or "").lower()
     test_path_run = (field_in_file(test_log, "Test path last run") or fields.get("test path last run", "")).lower()
+    smoke_error = test_evidence_error(test_log, fields, smoke=True)
+    smoke_current = smoke_source == "smoke-task" and smoke_error is None
 
     if "smoke-pass (re-run)" in fields.get("notes", "").lower():
         warnings.append("Legacy note token 'smoke-pass (re-run)' used; prefer canonical 'smoke-pass'")
@@ -743,8 +692,8 @@ def eval_post_build(
     smoke_waived_skip = (profile == "skip-review") and ("test-stale" not in stale) and escape_waiver
 
     is_e1 = mode == "full" and profile == "full"
-    smoke_unpaid = (is_e1 and smoke_source != "smoke-task") or (
-        profile == "skip-review" and smoke_source != "smoke-task" and not smoke_waived_skip
+    smoke_unpaid = (is_e1 and not smoke_current) or (
+        profile == "skip-review" and not smoke_current and not smoke_waived_skip
     )
     smoke_failed = test_res == "smoke-fail"
     suite_failed = test_res == "fail"
@@ -842,19 +791,64 @@ def eval_post_build(
             return res("smoke", "test-stale active under skip-review; re-run smoke")
         return res("test-full" if profile == "full" else "test-lite", "test-stale active; re-run test suite")
 
-    gate_c_approved = parse_tokens(fields.get("gate c approved", ""))
-    gate_c_has_merge = "merge" in gate_c_approved and has_provenance(fields, "gate-c-approved")
+    def gate_c_auto_eligible() -> bool:
+        confidence = fields.get("confidence", "").strip().lower()
+        db_risky = (not tiny) and has["db"] in {"yes", "unknown"}
+        blocked_note = any(
+            has_note(fields, tok)
+            for tok in ("breaking-change", "destructive-migration", "gate-c-blocking", "operational-security")
+        )
+        return confidence != "low" and has["auth"] == "no" and not db_risky and not blocked_note
+
+    def gate_c_route() -> dict[str, Any]:
+        try:
+            ledger = gate_c_ledger(fields)
+        except ValueError:
+            route = res("gate-c", "Repair invalid Gate C execution data before approval")
+            route["gate_c_tier"] = "blocking"
+            return route
+        revision = fields.get("last verify revision")
+        has_gc_consent = has_provenance(fields, "gate-c-approved") or has_provenance(fields, "gate-c-auto")
+        if fields.get("gate c revision") == revision and has_gc_consent:
+            approved = parse_tokens(fields.get("gate c approved", ""))
+            pending_batch = [
+                {"action": action, "target": ledger[action]["target"]}
+                for action in GATE_C_ACTIONS
+                if action in approved and action in ledger and ledger[action]["state"] == "pending"
+            ]
+            if pending_batch:
+                first = pending_batch[0]
+                if first["action"] == "merge" and not has_provenance(fields, "gate-c-approved"):
+                    route = res("gate-c", "Gate C 'merge' requires explicit user approval")
+                    route["gate_c_tier"] = "blocking"
+                    return route
+                route = res("merge", f"Gate C approved {first['action']} for the verified revision")
+                route.update(
+                    gate_c_action=first["action"],
+                    gate_c_target=first["target"],
+                    gate_c_revision=revision,
+                    gate_c_batch=pending_batch,
+                )
+                return route
+        tier = "auto" if gate_c_auto_eligible() else "blocking"
+        route = res(
+            "gate-c",
+            "Tests success and Lenses clean; "
+            + ("auto Gate C eligible for commit/push/draft-PR" if tier == "auto" else "Gate C approval required"),
+        )
+        route["gate_c_tier"] = tier
+        return route
 
     # Row 21 & 22: skip-review checks
     if profile == "skip-review":
         tests_success_skip = (last_verify == "verify-pass") and ("test-stale" not in stale) and (
-            (smoke_source == "smoke-task" and escape_smoke) or escape_waiver
+            (smoke_current and escape_smoke) or escape_waiver
         )
         if tests_success_skip:
             if not lenses_clean:
                 return res("Decision N", "skip-review Tests success met but Lenses are not clean", ["lenses not clean"])
-            return res("merge" if gate_c_has_merge else "gate-c", "skip-review Tests success and Lenses clean")
-        if smoke_source == "smoke-task":
+            return gate_c_route()
+        if smoke_current:
             return res("Decision N", "skip-review has Smoke-Task but escape Notes/Provenance or stale clear is missing", ["missing skip-review escape pair"])
 
     # Row 23: lite/full tests
@@ -864,7 +858,7 @@ def eval_post_build(
         and test_path_run == profile
         and "review-stale" not in stale
         and "test-stale" not in stale
-        and not is_test_log_before_verify(test_log, fields)
+        and test_evidence_error(test_log, fields) is None
     )
     if profile in {"lite", "full"} and review_clean and lenses_clean and not tests_success_std:
         return res("test-full" if profile == "full" else "test-lite", f"Tests for profile '{profile}' have not succeeded")
@@ -872,9 +866,7 @@ def eval_post_build(
     # Row 24 & 25: Gate C / merge
     tests_success = tests_success_std if profile in {"lite", "full"} else False
     if tests_success and lenses_clean:
-        if gate_c_has_merge:
-            return res("merge", "Tests success, Lenses clean, and merge approved at Gate C")
-        return res("gate-c", "Tests success and Lenses clean; Gate C approval required")
+        return gate_c_route()
 
     return res("Decision N", "No Post-Build routing condition matched", ["unmatched post-build state"])
 
@@ -888,6 +880,12 @@ def format_compact(result: dict[str, Any]) -> str:
     ]
     if result.get("next") == "gate-b" and result.get("gate_b_tier"):
         parts.append(f"tier={result['gate_b_tier']}")
+    if result.get("next") == "gate-c" and result.get("gate_c_tier"):
+        parts.append(f"tier={result['gate_c_tier']}")
+    if result.get("gate_c_action"):
+        parts.extend(f"{key}={result[key]}" for key in ("gate_c_action", "gate_c_target", "gate_c_revision"))
+    if result.get("gate_c_batch") and len(result["gate_c_batch"]) > 1:
+        parts.append("gate_c_batch=" + ",".join(item["action"] for item in result["gate_c_batch"]))
     parts.append(f"reason={result['reason']}")
     if result.get("pending_parallel"):
         parts.append(f"parallel={','.join(result['pending_parallel'])}")
@@ -901,16 +899,7 @@ def format_compact(result: dict[str, Any]) -> str:
 
 
 def load_prompt_block(run_dir: pathlib.Path, nxt: str) -> str | None:
-    import importlib.util
-
-    card_ops_path = pathlib.Path(__file__).with_name("card-ops.py")
-    spec = importlib.util.spec_from_file_location("_card_ops_prompt", card_ops_path)
-    if not spec or not spec.loader:
-        return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    out = mod.cmd_prompt(argparse.Namespace(run_dir=run_dir, next=nxt))
-    return mod.format_compact(out)
+    return format_prompt_block(build_prompt_payload(run_dir, nxt))
 
 
 def main() -> int:
@@ -934,7 +923,7 @@ def main() -> int:
     args = parser.parse_args()
     result = evaluate(args.run_dir)
     prompt_text: str | None = None
-    if args.prompt and result.get("skill") not in {None, "none", "parent-inline"}:
+    if args.prompt and not result.get("validation_errors") and result.get("skill") not in {None, "none", "parent-inline"}:
         prompt_text = load_prompt_block(args.run_dir, result["next"])
     if args.compact:
         print(format_compact(result))

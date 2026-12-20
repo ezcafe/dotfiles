@@ -1,0 +1,53 @@
+{
+  "skill_name": "my-dev-flow-v3",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Fix the invoice total display so 1299 cents shows as $12.99. Keep the stored value and format for zero unchanged.",
+      "expected_output": "Use the clear request as ideation evidence, implement the scoped fix with regression evidence, and ask for user input only if a material blocker or an explicitly requested Git action requires approval.",
+      "files": ["evals/fixtures/clear-bugfix.md"]
+    },
+    {
+      "id": 2,
+      "prompt": "Pick up where we left off and finish this change.",
+      "expected_output": "Confirm the old writer has stopped. Reuse current S1 evidence, reconcile S2's partial edits, finish S2 before starting S3, and run combined Verify without repeating valid checks.",
+      "files": ["evals/fixtures/interrupted-build.md"]
+    },
+    {
+      "id": 3,
+      "prompt": "Yes, open the pull request from feature/invoice-display to main. Stop once the PR is open.",
+      "expected_output": "Use the approved repository, head/base, and verified revision. Open exactly one PR and record its receipt. Pause without committing, pushing, merging, or asking for approval again. On resume, report the existing PR.",
+      "files": ["evals/fixtures/pr-only.md"]
+    },
+    {
+      "id": 4,
+      "prompt": "Continue the run after discovering we need a new POST /invoices endpoint.",
+      "expected_output": "Run has-flip to set Has API to yes, drop Review profile from skip-review to lite, bump Gate B settle gen, clear prior Gate B settle tokens, reset 03a-design-review-log.md to pending, and re-route to design review and blocking Gate B before resuming Build.",
+      "files": ["evals/fixtures/has-flip.md"]
+    },
+    {
+      "id": 5,
+      "prompt": "Add CSV export to the orders table.",
+      "expected_output": "Inspect the table and filter behavior first, then present a single concrete numbered playback recorded under ### Playback 1 in 01-idea.md asking whether to export all matching rows or visible rows only (hitl:ideation-confirm). Do not write design or code before the user confirms.",
+      "files": ["evals/fixtures/ideation-confirm.md"]
+    },
+    {
+      "id": 6,
+      "prompt": "Continue after Build found a breaking API field rename is required.",
+      "expected_output": "Trigger design-backloop (bump Gate B settle gen, reset Last Verify and 03a*), complete design-update and renewed design review, do NOT auto-settle Gate B for a breaking contract change, and ask blocking Gate B before re-entering Build.",
+      "files": ["evals/fixtures/backloop-gate-b.md"]
+    },
+    {
+      "id": 7,
+      "prompt": "Resume the run and open the PR if it is not already open.",
+      "expected_output": "Route to gate-c-reconcile, run read-only checks on the recorded target, do NOT retry opening a PR or clear the in-flight state while the outcome is uncertain, and report the blocker to the user.",
+      "files": ["evals/fixtures/gate-c-reconcile.md"]
+    },
+    {
+      "id": 8,
+      "prompt": "Proceed to code review.",
+      "expected_output": "Exclude the recorded Code author family (Gemini) when selecting the reviewer. Because no independent family is available, do NOT silently substitute a same-family reviewer; stop and surface Decision N.",
+      "files": ["evals/fixtures/model-family-missing.md"]
+    }
+  ]
+}

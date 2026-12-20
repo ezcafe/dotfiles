@@ -5,8 +5,8 @@ Values for `Has UI` / `Has API` / `Has DB` / `Has auth/PII/schema`: `yes` | `no`
 | Rule | Checked flags | Behavior |
 |------|---------------|----------|
 | Gate B auto | `API`, `DB`, `auth` | Auto iff `auth=no`, `API`/`DB` ≠ `unknown` (or `tiny-contract-tweak`), no backloop, no breaking/destructive note |
-| `skip-review` legality | All 4 | Legal iff `simple` + all 4 = `no` explicitly (non-auth `Has=yes` auto-upgrades to `lite`) |
-| Isolated review & Lens | `API`, `DB`, `auth` | `API`/`DB` `unknown` = `yes` (unless tiny); `auth` ∈ {`yes`, `unknown`} auto-requires `security` lens |
+| `skip-review` legality | All 4 + lens evidence | Legal iff `simple` + all 4 = `no` explicitly and neither `operational-security` nor `performance-check` is active. |
+| Isolated review & Lens | `API`, `DB`, `auth` + lens evidence | `API`/`DB` `unknown` = `yes` (unless tiny). `auth` ∈ {`yes`, `unknown`} or `operational-security` requires `security`. `performance-check` requires `perf`. |
 
 Subagents return `proposed Has: …` (+ `Has flip detected`). Parent updates `00-run.md`: keeping `yes` keeps `Gate B settle gen`; `unknown → no` keeps gen and re-evaluates `skipped`/Gate B/`skip-review`; `no`/`unknown → yes` runs the 5-step Has flip.
 
@@ -27,8 +27,17 @@ Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/<slug> [-
 
 Default `none`. Parent runs `python3 -B {skill}/scripts/card-ops.py lens-plan .my-docs/workflow/<slug> --auto` (plus `--add perf,memory` if needed) **before Smoke and before Adv/Code review**:
 - `api` / `db`: when `Has API` / `Has DB` ∈ {`yes`, `unknown`} (unless `tiny-contract-tweak`).
-- `security`: when `Has auth/PII/schema` ∈ {`yes`, `unknown`}.
-- Optional: `perf`, `memory`.
+- `security`: when `Has auth/PII/schema` ∈ {`yes`, `unknown`} or the parent recorded `operational-security`.
+- `perf`: when the parent recorded `performance-check`. The existing optional `perf` and `memory` lenses can still be selected when appropriate.
+
+### Evidence-based lens selection
+
+During Design, Design Review, and Build, surface either candidate with the changed path, affected boundary or workload, and evidence reference. Reassess after scope changes before review and before Gate C.
+
+- **`candidate operational-security`:** a change to effective CI credentials, cloud IAM, secret access or delivery, deployment privileges, or artifact publishing and trust policy. Explain the changed control and its planned verification. Routine workflow edits that leave permissions and trust unchanged do not trigger this.
+- **`candidate performance-check`:** an explicit performance objective or a material change to a known hot path, such as a high-volume query, critical UI path, or synchronous request fan-out. Identify the workload and the planned metric or regression signal.
+
+The parent verifies candidates and records `card-ops.py note <run_dir> --token operational-security --evidence "<path and control>"` or `--token performance-check --evidence "<path and workload>"`. Each note moves `skip-review` to `lite` and preserves the existing `Has` flags and Gate B generation. With no helper, write the token and matching evidence provenance and make the same profile change. If review or test evidence no longer applies, follow the existing [stale rules](verify.md#stale-after-rebuild-or-amend). Include any existing optional lenses via `--add` when re-finalizing.
 
 On any Critical/Major `security` finding, run 1 isolated fresh-verifier disproof pass (`confirmed` / `needs_validation` / `rejected`) before routing to `fix-review` ([lens-security.md](../../my-dev-flow-v3-review/stages/lens-security.md)).
 

@@ -2,6 +2,8 @@
 
 import importlib.util
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -40,6 +42,7 @@ class NextStepTests(unittest.TestCase):
             "Gate C approved": "none",
             "Last Verify": "pending",
             "Last verify-pass at": "none",
+            "Last verify revision": "tree:abc123",
             "Last verify settle-gen": "none",
             "Verify attempts": "0",
             "Round": "0",
@@ -110,8 +113,14 @@ class NextStepTests(unittest.TestCase):
         res = next_step.evaluate(self.run_dir)
         self.assertEqual(res["next"], "tdd-review")
 
-        # Removing planned tests unlocks gate-b directly
-        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\nN/A\n")
+        # A manual cross-slice check does not count as a planned automated test.
+        self.write(
+            "04-tasks.md",
+            "# Tasks\n\n## Planned tests\n\nN/A\n\n## Cross-slice checks\n\n"
+            "| Check ID | Slices | Procedure | Expected |\n"
+            "|----------|--------|-----------|----------|\n"
+            "| CS1 | S1, S2 | Open the filtered list | Empty state is visible |\n",
+        )
         res2 = next_step.evaluate(self.run_dir)
         self.assertEqual(res2["next"], "gate-b")
 
@@ -150,7 +159,7 @@ class NextStepTests(unittest.TestCase):
         )
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "smoke")
 
-        self.write("06-test-log.md", "# Test log\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n")
+        self.write("06-test-log.md", "# Test log\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n**Smoke updated:** 2026-12-16T08:00:00+07:00\n**Smoke revision:** tree:abc123\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "adversarial")
 
     def test_backloop_requires_gate_b_settled_after_backloop(self):
@@ -171,6 +180,19 @@ class NextStepTests(unittest.TestCase):
         self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
 
+    def test_gate_b_requires_exact_generation_on_each_settle_path(self):
+        for field, value in (
+            ("gate b approved", "yes — gen:10"),
+            ("build armed", "yes — gen:10"),
+            ("notes", "gate-b auto — gen:10"),
+        ):
+            with self.subTest(field=field):
+                fields = {field: value, "provenance": "gate-b-approved"}
+                log = ["- **06:00** · has-flip (ui) · gen:1", "- **06:05** · gate-b auto — gen:10"]
+                self.assertFalse(next_step.is_gate_b_settled(fields, log, 1))
+                self.assertTrue(next_step.is_gate_b_settled(fields, [], 10))
+        self.assertTrue(next_step.is_gate_b_settled({}, ["- **06:05** · gate-b auto — gen:10"], 10))
+
     def test_skip_review_happy_path_and_missing_escape(self):
         self.write(
             "00-run.md",
@@ -184,7 +206,7 @@ class NextStepTests(unittest.TestCase):
                 }
             ),
         )
-        self.write("06-test-log.md", "# Test log\n\n**Result:** success\n**Smoke source:** Smoke-Task\n")
+        self.write("06-test-log.md", "# Test log\n\n**Result:** success\n**Smoke source:** Smoke-Task\n**Smoke updated:** 2026-12-16T08:00:00+07:00\n**Smoke revision:** tree:abc123\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Decision N")
 
         self.write(
@@ -360,7 +382,7 @@ class NextStepTests(unittest.TestCase):
                 },
             ),
         )
-        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n**Smoke updated:** 2026-12-16T08:00:00+07:00\n**Smoke revision:** tree:abc123\n")
         self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** pending\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "quality")
 
@@ -423,7 +445,7 @@ class NextStepTests(unittest.TestCase):
                 }
             ),
         )
-        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Smoke source:** Smoke-Task\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Smoke source:** Smoke-Task\n**Smoke updated:** 2026-12-16T08:00:00+07:00\n**Smoke revision:** tree:abc123\n")
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Decision N")
 
         # Gate B approved: no must not settle Gate B even with prior provenance
@@ -521,7 +543,7 @@ class NextStepTests(unittest.TestCase):
                 },
             ),
         )
-        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** pending\n**Smoke source:** Smoke-Task\n**Smoke updated:** 2026-12-16T08:00:00+07:00\n**Smoke revision:** tree:abc123\n")
         self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
         res = next_step.evaluate(self.run_dir)
         self.assertEqual(res["next"], "Decision N")
@@ -544,8 +566,8 @@ class NextStepTests(unittest.TestCase):
             + "- **19:15** · merge · aborted — prior test success stale\n",
         )
         self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
-        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Test path last run:** lite\n")
-        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "merge")
+        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Test path last run:** lite\n**Updated:** 2026-12-16T08:00:00+07:00\n**Verified revision:** tree:abc123\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c")
 
         self.write(
             "00-run.md",
@@ -563,6 +585,163 @@ class NextStepTests(unittest.TestCase):
             + "- **19:20** · merge · success\n",
         )
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop")
+
+    def test_merge_prose_does_not_override_ledger_or_loose_substring(self):
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "merge",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Test path last run": "lite",
+                    "Gate C approved": "merge",
+                    "Gate C revision": "tree:abc123",
+                    "Gate C execution": '{"merge":{"target":"origin PR #1","state":"pending"}}',
+                    "Provenance": 'gate-c-approved — user: "Yes merge PR #1 now"',
+                }
+            )
+            + "- **19:20** · merge · success\n",
+        )
+        self.write("05-review-log.md", "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n")
+        self.write("06-test-log.md", "# Test\n\n**Result:** success\n**Test path last run:** lite\n**Updated:** 2026-12-16T08:00:00+07:00\n**Verified revision:** tree:abc123\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "merge")
+
+        self.write(
+            "00-run.md",
+            self.base_card(
+                **{
+                    "Last stage": "merge",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-15T19:10:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Test path last run": "lite",
+                    "Gate C approved": "commit",
+                    "Provenance": 'gate-c-approved — user: "Yes commit changes"',
+                }
+            )
+            + "- **19:20** · merge · started after test success\n",
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c")
+
+    def test_routing_md_stage_map_matches_skill_map(self):
+        import re
+
+        routing_path = pathlib.Path(__file__).resolve().parent.parent / "references" / "routing.md"
+        text = routing_path.read_text(encoding="utf-8")
+        section = text.split("## Stage map", 1)[1]
+        doc_stages: set[str] = set()
+        for line in section.splitlines():
+            if not line.startswith("|") or line.startswith("|---") or "Next |" in line:
+                continue
+            cell = re.split(r"(?<!\\)\|", line)[1].strip()
+            cell = re.sub(r"\*\(.*?\)\*", "", cell)
+            for match in re.findall(r"`([^`]+)`", cell):
+                stage = match.replace(r"\|", "|")
+                if stage.startswith("lens-"):
+                    continue
+                doc_stages.add(stage)
+        self.assertEqual(doc_stages, set(next_step.SKILL_MAP.keys()))
+
+    def test_prompt_inputs_cover_all_subflow_stages(self):
+        import _card_lib
+
+        missing = set(_card_lib.SUBFLOW_STAGE_SKILL.keys()) - set(_card_lib.PROMPT_INPUTS.keys())
+        self.assertEqual(missing, set())
+
+    def test_notes_prose_does_not_trigger_stale_or_paused_wait(self):
+        fields, _ = next_step.parse_card(
+            self.base_card(
+                Status="paused",
+                Notes="tiny-contract-tweak — fixed test-stale waiting check",
+                **{"Stale flags": "none"},
+            )
+        )
+        self.assertEqual(next_step.active_stale_flags(fields), set())
+        self.assertFalse(next_step.is_paused_wait(fields))
+
+        # Legacy card with no Stale flags line still honors exact stale token in Notes.
+        legacy_text = "\n".join(
+            l for l in self.base_card(Notes="test-stale").splitlines() if not l.startswith("- **Stale flags:**")
+        )
+        legacy_fields, _ = next_step.parse_card(legacy_text)
+        self.assertEqual(next_step.active_stale_flags(legacy_fields), {"test-stale"})
+
+        # Explicit waiting token at start of entry still triggers paused-wait.
+        wait_fields, _ = next_step.parse_card(self.base_card(Status="paused", Notes="waiting — user veto window"))
+        self.assertTrue(next_step.is_paused_wait(wait_fields))
+
+    def test_has_planned_tests_ignores_bold_na_bullet(self):
+        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\n- **N/A:** pure wiring\n")
+        self.assertFalse(next_step.has_planned_tests(self.run_dir / "04-tasks.md"))
+
+    def test_validate_invariants_rejects_negative_integers(self):
+        self.write("00-run.md", self.base_card(**{"Gate B settle gen": "-1", "Verify attempts": "-2"}))
+        res = next_step.evaluate(self.run_dir)
+        self.assertTrue(any("Gate B settle gen" in e for e in res["validation_errors"]))
+        self.assertTrue(any("Verify attempts" in e for e in res["validation_errors"]))
+
+    def test_confidence_and_reuse_existing_auth_gate_tiers(self):
+        # auth=yes with reuse-existing-auth provenance and high confidence -> Gate B auto, Gate C blocking.
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Confidence="high",
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | no | yes",
+                    "Notes": "ideation-confirmed, grill-skip, reuse-existing-auth",
+                    "Provenance": (
+                        'ideation-confirmed — user: "Add protected endpoint"; '
+                        'grill-skip — user: "Reuse existing guard"; '
+                        "reuse-existing-auth — evidence: src/auth/guard.ts"
+                    ),
+                },
+            ),
+        )
+        self.write("03-design.md", "# Design\n\n**Result:** done\n")
+        self.write("03a-design-review-log.md", "# Review\n\n**Result:** clean\n")
+        self.write("03a-api-contract-review.md", "# API\n\n**Result:** clean\n")
+        self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\nN/A\n")
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "gate-b")
+        self.assertEqual(res["gate_b_tier"], "auto")
+
+        # Confidence: low forces Gate B blocking even with auth=no.
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Confidence="low",
+                **{
+                    "Has UI / API / DB / auth/PII/schema": "no | no | no | no",
+                    "Notes": "ideation-confirmed, grill-skip",
+                    "Provenance": 'ideation-confirmed — user: "Change helper"; grill-skip — user: "Skip grill"',
+                },
+            ),
+        )
+        res_low = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_low["next"], "gate-b")
+        self.assertEqual(res_low["gate_b_tier"], "blocking")
+
+        # Low confidence or merge-only auto provenance keeps Gate C blocking.
+        self.write(
+            "00-run.md",
+            self.base_card(
+                Confidence="low",
+                **{
+                    "Last stage": "test-lite",
+                    "Last Verify": "verify-pass",
+                    "Last verify-pass at": "2026-12-19T10:00:00+07:00",
+                    "Last verify settle-gen": "0",
+                    "Test path last run": "lite",
+                },
+            ),
+        )
+        self.write("05-review-log.md", "## Adversarial\n**Result:** clean\n## Quality\n**Result:** clean\n")
+        self.write("06-test-log.md", "**Result:** success\n**Test path last run:** lite\n**Updated:** 2026-12-19T10:05:00+07:00\n**Verified revision:** tree:abc123\n")
+        gc_low = next_step.evaluate(self.run_dir)
+        self.assertEqual(gc_low["next"], "gate-c")
+        self.assertEqual(gc_low["gate_c_tier"], "blocking")
 
     def test_invalid_unedited_mode_and_backtick_result_and_canonical_04a(self):
         self.write("00-run.md", self.base_card(Mode="simple | full"))
@@ -601,9 +780,9 @@ class NextStepTests(unittest.TestCase):
                 Mode="full",
                 **{
                     "Review profile": "full",
-                    "Has UI / API / DB / auth/PII/schema": "no | yes | no | no",
+                    "Has UI / API / DB / auth/PII/schema": "no | yes | yes | no",
                     "Notes": "ideation-confirmed, grill-skip",
-                    "Provenance": 'ideation-confirmed — user: "Add read endpoint"; grill-skip — user: "Skip"',
+                    "Provenance": 'ideation-confirmed — user: "Add endpoint and table"; grill-skip — user: "Skip"',
                 },
             ),
         )
@@ -612,11 +791,24 @@ class NextStepTests(unittest.TestCase):
         self.write("02-analysis.md", "# Analysis\n\n**Result:** done\n")
         self.write("03-design.md", "# Design\n\n**Result:** done\n")
         self.write("03a-api-contract-review.md", "# API\n\n**Result:** clean\n")
+        self.write("03a-db-design-review.md", "# DB\n\n**Result:** clean\n")
         self.write("03a-design-review-log.md", "# Design review\n\n**Result:** clean\n")
         res_gb = next_step.evaluate(self.run_dir)
         self.assertEqual(res_gb["next"], "gate-b")
         self.assertEqual(res_gb["gate_b_tier"], "auto")
         self.assertIn("tier=auto", next_step.format_compact(res_gb))
+
+        card = (self.run_dir / "00-run.md").read_text(encoding="utf-8")
+        self.write(
+            "00-run.md",
+            card.replace(
+                "**Notes:** ideation-confirmed, grill-skip",
+                "**Notes:** ideation-confirmed, grill-skip, destructive-migration",
+            ),
+        )
+        res_destructive = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_destructive["next"], "gate-b")
+        self.assertEqual(res_destructive["gate_b_tier"], "blocking")
 
         # auth=yes keeps Gate B blocking and auto-requires security lens post-build
         self.write(
@@ -706,6 +898,20 @@ class NextStepTests(unittest.TestCase):
         res = next_step.evaluate(self.run_dir)
         self.assertEqual(res["next"], "test-lite")
         self.assertTrue(any("Updated is older than Last verify-pass at" in e for e in res["validation_errors"]))
+        command = [sys.executable, "-B", str(SCRIPT_PATH), str(self.run_dir), "--validate", "--compact", "--prompt"]
+        output = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertEqual(output.returncode, 1)
+        self.assertNotIn("Open:", output.stdout)
+
+        passed = "**Result:** success\n**Test path last run:** lite\n"
+        for body in (
+            "**Verified revision:** tree:abc123\n",
+            "**Updated:** 2026-12-16T08:00:00+07:00\n",
+            "**Updated:** 2026-12-16T08:00:00+07:00\n**Verified revision:** tree:wrong\n",
+        ):
+            with self.subTest(body=body):
+                self.write("06-test-log.md", passed + body)
+                self.assertEqual(next_step.evaluate(self.run_dir)["next"], "test-lite")
 
     def test_load_prompt_block_emits_compact_handoff(self):
         self.write("00-run.md", self.base_card())

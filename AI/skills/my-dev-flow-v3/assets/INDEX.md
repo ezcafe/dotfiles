@@ -10,7 +10,8 @@ Step 0 seeds **only** [00-run.md](00-run.md) into `.my-docs/workflow/<slug>/`. C
 | [02-skim.md](02-skim.md) | Skim | `skim` |
 | [02-analysis.md](02-analysis.md) | Analysis | `analyze` / `design-phase` |
 | [02b-grill.md](02b-grill.md) | Grill log | `grill` / `design-phase` |
-| [03-design.md](03-design.md) | User-facing design options & examples | `design` / `design-phase` |
+| [03-design.md](03-design.md) | Mode `full` user-facing design options & examples | `design` |
+| [03-design-simple.md](03-design-simple.md) | Lean Mode `simple` design template (~200 tok) | `design-phase` |
 | [03a-design-review-log.md](03a-design-review-log.md) | Overall design-review | `design-review` / `design-verify-phase` |
 | [03a-api-contract-review.md](03a-api-contract-review.md) | Isolated API review | `api-contract-review` / `design-verify-phase` |
 | [03a-db-design-review.md](03a-db-design-review.md) | Isolated DB review | `db-design-review` / `design-verify-phase` |

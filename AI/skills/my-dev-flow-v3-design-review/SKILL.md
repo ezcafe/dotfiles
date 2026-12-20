@@ -6,7 +6,7 @@ description: >-
   my-dev-flow-v3-design-review.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
-  version: "3.1"
+  version: "3.2"
   spec: "https://agentskills.io"
 ---
 
@@ -25,6 +25,6 @@ Block and hard-stop in order if unmet:
 ## Allowed Results & After
 
 - **Results:** `clean` (zero Critical/Major findings; advances), `needs update` (Critical/Major open → `design-update`; allowed to write), `pending` (unpaid), or `skipped` (Isolated API/DB only when `Has=no` or `tiny-contract-tweak` — never create empty files; `unknown` ≠ skip).
-- **After:** return Result → **Hard stop**; parent re-derives ([design-backloop.md](../my-dev-flow-v3/references/design-backloop.md)). Mode `full` uses isolated `api-contract-review` / `db-design-review` then `design-review`; Mode `simple` uses `design-verify-phase` only.
+- **After:** return Result → **Hard stop**; parent re-derives ([design-backloop.md](../my-dev-flow-v3/references/design-backloop.md)). Mode `full` uses parallel isolated `api-contract-review` / `db-design-review` for multi-endpoint/breaking/schema-heavy changes (or one combined `design-review` with API+DB checks for small changes); Mode `simple` uses `design-verify-phase` only.
 
 **Stages (`stages/<id>.md`):** `api-contract-review`, `db-design-review`, `design-review`, `design-verify-phase`, `tdd-review` *(fallback)*.

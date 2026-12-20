@@ -1,6 +1,6 @@
 # Grill log
 
-**Result:** pending | needs-round | frontier-empty
+**Result:** pending | needs-round | frontier-empty <!-- skipped never closes Grill; use Notes: grill-skip + provenance instead -->
 
 ## Codebase facts resolved
 
@@ -17,7 +17,7 @@
 
 ### Round 1
 
-**User reply:** 
+**User reply:** <!-- "<verbatim user reply>" -->
 
 ## Material decisions
 

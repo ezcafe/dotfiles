@@ -1,10 +1,14 @@
 # lens-security — Security
 
-Follow [lenses-overview.md](lenses-overview.md). Auto-required when `Has auth/PII/schema` ∈ {`yes`, `unknown`}. Read `{security-and-hardening}/SKILL.md` *(if installed)* for OWASP Top 10; run `{review-security}/SKILL.md` on branch changes when available, else review directly.
+Follow [lenses-overview.md](lenses-overview.md). Auto-required when `Has auth/PII/schema` ∈ {`yes`, `unknown`} or `operational-security` is active. Read `{security-and-hardening}/SKILL.md` *(if installed)* for OWASP Top 10; run `{review-security}/SKILL.md` on branch changes when available, else review directly.
 
 ## 1. Changed-surface coverage ledger
 
 List every changed entry point, authz boundary, job, query, AI/tool surface, and CI/dep file in `05-lens-security.md` (`## Coverage ledger`: `file:symbol — checked / N/A`) so no surface is skipped.
+
+For operational controls, identify the changed principal, permitted action, and resource or environment. Compare the effective scope with the approved intent and review the Build evidence for allowed and denied behavior where applicable. Use existing policy checks and redacted configuration evidence. If a required check is unavailable, leave the lens pending and state the missing evidence.
+
+Adapted from [VoltAgent Security Engineer](https://github.com/VoltAgent/awesome-claude-code-subagents/blob/main/categories/03-infrastructure/security-engineer.md) and [Security Auditor](https://github.com/VoltAgent/awesome-claude-code-subagents/blob/main/categories/04-quality-security/security-auditor.md).
 
 ## 2. Attack-class & OWASP A01–A10 hunting
 

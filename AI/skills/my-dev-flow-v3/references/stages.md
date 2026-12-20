@@ -4,7 +4,7 @@ Progress: ≤5 terse lines + artifact path per step; append 1 event line to `00-
 
 ## Status vs stage
 
-- `Status`: `running` | `paused` | `stopped` | `done` (`done` only after `merge` `Result: success` + `candidate Status: done` + `merge` in `Gate C approved`; `paused` = partial Gate C or `waiting — …`).
+- `Status`: `running` | `paused` | `stopped` | `done` (`done` follows a successful Gate C merge receipt; `paused` includes a completed partial approval or `waiting — …`).
 - `Last stage` / `Next`: stage IDs (`ideation`…`merge`, `gate-b`, `gate-c`, `finalize-lens-plan`).
 
 ## Pipeline order

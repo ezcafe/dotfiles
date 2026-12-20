@@ -12,7 +12,7 @@ Cursor discovers skills from `~/.cursor/skills/`. After editing here, sync:
 ./AI/skills/sync-to-cursor.sh
 ```
 
-That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` without deleting unrelated skills. Task prompts should resolve `{skill-name}` to `AI/skills/<name>/` first (see [my-dev-flow-v3/step-0.md](my-dev-flow-v3/SKILL.md#skills-path-check)).
+That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` without deleting unrelated skills. Task prompts should resolve `{skill-name}` to `AI/skills/<name>/` first (see [my-dev-flow-v3/SKILL.md#skills-path-check](my-dev-flow-v3/SKILL.md#skills-path-check)).
 
 ## When to use which
 

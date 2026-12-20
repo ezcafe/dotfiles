@@ -1,6 +1,6 @@
 # Model selection
 
-Discover launchable models at run start/resume and before each subagent launch using **Expected Next**, [spawn-contract.md](spawn-contract.md), and active runtime availability.
+Discover the launchable inventory once at run start or resume. Reuse it and the planned author–reviewer pairing during the active run. Refresh after a launch rejection, runtime or allowlist change, or new model override. Resolve each launch against the current role and recorded author families.
 
 ## Roles and tiers
 
@@ -20,7 +20,7 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 
 ## Resolve and launch
 
-1. Read active spawn tool schema, subagent allowlist, and agent definitions (allowlists/overrides beat chat picker). Confirm required read/edit/test tools.
+1. At discovery, read the active spawn tool schema, subagent allowlist, and agent definitions (allowlists/overrides beat chat picker). Confirm required read/edit/test tools for the planned roles.
 2. Plan independent author/reviewer pairs before authoring; exclude `Author families` on `00-run.md` when launching reviewers. Log every launch's role, ID/selector, and family in `00-run.md` (`Author families` + `## Run log`).
 3. Filter by tier, family, and tools; apply most specific user override (`stage` → `tier` → `run`) or surface conflict via Decision N.
 4. On launch rejection/quota error: refresh availability and retry same-tier candidate preserving family independence (never count unconfirmed substitutions as independent); if none exist, Decision N / hard-stop.
@@ -35,11 +35,11 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 | **Claude Code** | `Agent` (or `Task`) with allowed alias or custom agent ID (`/tasks`) |
 | **Other** | Active runtime's isolated subagent tool and existing permissions |
 
-**Optional `dotfiles` picker:** `python3 AI/runner/choose-model.py <role>` (`v3-orchestrator`, `v3-design`, `v3-design-review`, `v3-db-review`, `v3-code`, `v3-review`, `v3-test`, `v3-merge`; flags `--runtime`, `--inventory -`, `--author-family`, `--unavailable`, `--family`). Note: `choose-model.py` probes `codex` (`gpt-*`) and `agy` (`gemini-*`); for other runtimes or if absent, resolve directly from runtime catalog.
+**Optional `dotfiles` picker:** `python3 AI/runner/choose-model.py --discover` emits the local Codex and Antigravity catalog as JSON. Keep it for the active run and pass it to `python3 AI/runner/choose-model.py <role> --inventory <file>` (or `--inventory -` for stdin). Apply the active launch allowlist and `--author-family` for reviewers. For other runtimes, or if the picker is absent, use the active runtime's catalog.
 
 ## Startup line
 
-Parent outputs once per run start and before each subagent launch (do not echo inside prompts or subagent replies):
+Parent reports the orchestrator at run start and the planned author–reviewer pairings once when selected. Report later changes when they affect a pairing or launch. Keep the per-launch audit in `00-run.md`.
 `<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <tier, family pairing/fallback, selection reason>`
 
 For unconfirmed IDs use `<selector> (resolved by runtime)` or `<runtime default | inherited session model | session model> (ID unavailable)`; update user if launch metadata reveals an ID or substitution.

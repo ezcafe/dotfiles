@@ -1,41 +1,74 @@
 # Verify, acceptance evidence, Smoke, Stale
 
+For multi-slice checkpoints, plan corrections, cross-slice checks, release evidence, and failure investigations, load [verify-details.md](verify-details.md) only when needed.
+
 ## Verify gate
 
-`build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts; Decision N on 3rd `verify-fail`). Run `python3 -B {skill}/scripts/card-ops.py verify <run_dir> --result pass|fail`:
-- **`fail`:** increments `Verify attempts` (+1).
-- **`pass`:** resets `Verify attempts: 0`, sets `Last Verify: verify-pass`, `Last verify-pass at: <ISO-8601 local>`, `Last verify settle-gen: <Gate B settle gen>`. (`build` may set `Smoke source: Build-verify` on `06`, which never pays independent Smoke.)
+`build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts; Decision N on 3rd `verify-fail`). Run `python3 -B {skill}/scripts/card-ops.py verify <run_dir> --result pass --revision <tested-revision>` (or `--result fail`):
+- **`fail`:** increments `Verify attempts` (capped at 3). At cap, Decision N cites failure evidence and blocker.
+- **`pass`:** resets `Verify attempts: 0`, sets `Last Verify: verify-pass`, `Last verify-pass at: <ISO-8601>`, `Last verify settle-gen: <gen>`, `Last verify revision`. (`build` may set `Smoke source: Build-verify`, which never pays independent Smoke.)
 
-Also reset `Verify attempts: 0` when bumping `Gate B settle gen` or switching stages. Never advance if `Last Verify: verify-pass` and `Last verify-pass at: none`.
+## Tested revision
+
+Run `python3 -B {skill}/scripts/card-ops.py --compact revision <run_dir>` before and after Verify and each test stage (pass `--repo-root` if `run_dir` is outside the repo). Record `Updated` and `Verified revision` for suite runs, and `Smoke updated` + `Smoke revision` for independent Smoke. Use ISO-8601 timestamps with offsets. For `verify-revision` on a legacy run, repeat Verify on the current state before stamping.
 
 ## Acceptance evidence
 
-- Run planned cases in `04-tasks.md`; record command/procedure, outcome, evidence ref, and tested Git revision (or diff fingerprint) in `06-test-log.md`. Summary alone ≠ pass.
-- Preserve failure criteria on failed checks; fix a check only with independent evidence of a check defect, log why, and rerun.
-- Before claiming success or Gate C: changes to exercised paths, contracts, or fixtures invalidate affected checks → rerun and preserve prior outcomes.
+- Run planned cases and slice checks from `04-tasks.md`; record command/procedure, outcome, evidence ref, and tested revision in `06-test-log.md`. Summary alone ≠ pass.
+- Preserve failure criteria on failed checks; changes to exercised paths, contracts, or fixtures invalidate affected checks.
 - `FAIL`, `BLOCKED`, `NOT RUN`, or stale required checks block success unless covered by user waiver + provenance ([hitl.md](hitl.md)).
+
+For planned UI checks, inspect the rendered screen and carry out the planned browser procedure after Build. For new screens and material changes, the independent test stage compares the screenshots against the chosen direction in `03-design.md` and walks through the primary action. In `06-test-log.md`, use the planned check ID and record the route or state, viewport, observation, and screenshot paths when captured. If a preview, browser, or screenshot inspection is unavailable, report the affected check as `BLOCKED` or `NOT RUN` with the reason.
+
+## Shared check evidence
+
+Use one check ID in `04-tasks.md` and one row per execution under `Acceptance evidence`. Reviewers may reuse the same execution when exercised inputs and relevant environment still match; cite the check ID, execution ref, observation, and lens-specific conclusion in `05-lens-<id>.md`. Reuse never replaces [Independent Smoke](#independent-smoke) or a required fresh verifier.
+
+## Slice prerequisites
+
+See [verify-details.md#slice-prerequisites](verify-details.md#slice-prerequisites).
+
+## Plan corrections
+
+See [verify-details.md#plan-corrections](verify-details.md#plan-corrections).
+
+## Build checkpoints
+
+See [verify-details.md#build-checkpoints](verify-details.md#build-checkpoints).
+
+## Cross-slice verification
+
+See [verify-details.md#cross-slice-verification](verify-details.md#cross-slice-verification).
+
+## Release and operational evidence
+
+See [verify-details.md#release-and-operational-evidence](verify-details.md#release-and-operational-evidence).
+
+## Failed checks
+
+See [verify-details.md#failed-checks](verify-details.md#failed-checks).
 
 ## Independent Smoke
 
 Unlock token: `Smoke source: Smoke-Task` in `06-test-log.md` (`Build-verify` never substitutes).
-- **E1 (`full`+`full`):** `Smoke-Task` required after rebuild `Last verify-pass at` before `adversarial` (including after `fix-review` rebuilds; never waived).
-- **`skip-review`:** requires `Last Verify: verify-pass`, `test-stale` cleared, and either `Smoke-Task` + escape pair (`Notes: smoke-pass` ↔ `Provenance: smoke-pass-rerun`) **or** user-quoted waiver (`docs-only`, `smoke-waive`, `gate-c-test-override`). Clear `smoke re-run` Note when stamping `smoke-pass` ([gate-c.md](gate-c.md)).
+- **E1 (`full`+`full`):** `Smoke-Task` required after rebuild `Last verify-pass at` before `adversarial` (never waived).
+- **`skip-review`:** requires `Last Verify: verify-pass`, `test-stale` cleared, and either `Smoke-Task` + escape pair (`Notes: smoke-pass` ↔ `Provenance: smoke-pass-rerun`) **or** user-quoted waiver (`docs-only`, `smoke-waive`, `gate-c-test-override`).
 
 ## `skip-review` ordered recovery
 
-1. Missing required `api`/`db` → `finalize-lens-plan`.
+1. Missing required lens → `finalize-lens-plan`.
 2. Smoke failed → `fix-tests` (re-smoke only after `verify-pass`).
-3. Smoke unpaid (no `Smoke-Task` and no user-quoted waiver) → `smoke`.
+3. Smoke unpaid → `smoke`.
 4. Tests success + Lenses clean → `merge` (if approved) or `gate-c`.
-5. Else Decision N: unpaid Smoke → ask waiver vs run `smoke`; `Smoke-Task` set + missing escape → ask escape vs drop to `lite`.
+5. Else Decision N: unpaid Smoke → waiver vs `smoke`; `Smoke-Task` + missing escape → escape vs `lite`.
 
 ## Stale after rebuild or Amend
 
-Run `python3 -B {skill}/scripts/card-ops.py stale <run_dir> [--review] [--test]` (or manual):
-- **Apply `review-stale` (not `skip-review`):** add flag, reset `05-review-log.md` (`Overall Result`, `## Adversarial`, `## Quality`, `## Merged`) and `05-lens-*.md` → `pending`.
-- **Apply `test-stale`:** add flag, reset `06-test-log.md` `Result` and `Smoke source` → `pending`.
-- **Clear (`lite`/`full`):** `review-stale` clears via `card-ops.py stale --clear-review` (or `finish --clear-review-stale`) once review finishes **after** rebuild `Last verify-pass at` + Review clean; `test-stale` clears via `stale --clear-test` when evidence is current, `06` `Updated` is **after** rebuild `Last verify-pass at`, `Result: success`, and `Test path last run` matches profile.
-- **Clear (`skip-review`):** `review-stale` is N/A; `test-stale` clears on fresh `Smoke-Task` **after** rebuild `Last verify-pass at` + updated escape pair.
+Run `python3 -B {skill}/scripts/card-ops.py stale <run_dir> [--review] [--test]`:
+- **Apply `review-stale` (not `skip-review`):** reset `05-review-log.md` and `05-lens-*.md` → `pending`.
+- **Apply `test-stale`:** reset `06-test-log.md` `Result`, `Smoke source` → `pending`, clear freshness fields; preserve historical evidence rows.
+- **Clear (`lite`/`full`):** `finish --clear-review-stale` once `Adv`/`Quality` = `clean` after rebuild; `finish --clear-test-stale` once `06` = `success`, matching profile, and fresh revision.
+- **Clear (`skip-review`):** `review-stale` is N/A; `test-stale` clears on fresh `Smoke-Task` + escape pair.
 
 ## Build Gate B check
 

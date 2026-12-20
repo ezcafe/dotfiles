@@ -4,11 +4,12 @@
 
 - Review locally. Write only the assigned review artifact or section. Leave source edits to `fix-review`. Never check out branches, fetch, post comments, or approve a PR as part of review. Redact credentials, private URLs and sensitive values.
 - Compare the cumulative draft with the original build baseline and `03`/`04` acceptance criteria. Include staged, unstaged and untracked work, additions, deletions and renames. Use the parent's before-images to separate pre-existing edits. The latest fix baseline covers only that fix. For an explicit branch comparison, resolve both local commits and inspect `git diff --find-renames <target>...<source>`. Never guess the target.
+- Read any [plan corrections](../my-dev-flow-v3/references/verify.md#plan-corrections) in `06-test-log.md`. Check that the cited corrections preserve the approved contract and that affected checks still prove the original acceptance criteria.
 - Record the comparison and changed paths once in `05-review-log.md` above the sections. Summarize product impact and implementation in 2–3 sentences. Reuse this scope while unchanged. On retry, check the original failure, fix delta and affected callers. Recheck the full assigned scope when stale or prior coverage is uncertain. If essential evidence is unavailable, leave the section pending and return the precise gap to the parent.
 
 ## Passes
 
-Inspect each substantive changed hunk in context. Follow callers, contracts and tests as needed to confirm or disprove impact. Report only problems introduced or exposed by this change. Lite shares one diff read across both passes. Full keeps separate passes. Specialist lenses use the scope and findings rules within their own domain and file.
+Inspect each draft hunk in context. Check that it implements or verifies a requirement, preserves an affected contract, or removes code made unused by the change. Flag unrelated edits even in owned files. Follow callers, contracts and tests as needed to confirm or disprove impact. Report only problems introduced or exposed by this change. Lite shares one diff read across both passes. Full keeps separate passes. Specialist lenses use the scope and findings rules within their own domain and file.
 
 **Adversarial** — Trace changed behavior through success, failure, empty inputs, retries, concurrent updates and resource cleanup. Check permissions, tenant isolation, validation, encoding, secrets, untrusted tool inputs and parser differences. Check hot paths for excess I/O, N+1 queries and unbounded work. Verify logging, metrics and redaction on failures. For Critical/Major security findings show `source → boundary → sink`, controls checked and bounded impact.
 

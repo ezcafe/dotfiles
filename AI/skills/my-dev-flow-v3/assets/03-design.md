@@ -1,8 +1,9 @@
 # Design
 
 **Result:** pending | done
+**Confidence:** high | medium | low — <1-line reason>
 
-*(User-facing doc: explain options, trade-offs, and choices in plain detail with concrete examples — real paths, contracts, schemas, or data-flow snippets.)*
+For Mode `simple`, when one approach solves the request and there is no material trade-off, use `## Recommendation` for a few lines covering the chosen change, preserved behavior, and concrete verification. Add `Option B` only for a materially different choice. Keep the relevant test seams, trust boundaries, and `Has` evidence in either mode. For Mode `full`, use the detailed options below and explain their trade-offs with concrete examples.
 
 ## Necessity & reuse check
 
@@ -28,7 +29,22 @@ Take the first option that solves the core job:
 
 ## Recommendation
 
-State chosen option, pattern (e.g., Strategy, Adapter, or direct implementation), file/component roles, and concrete walkthrough vs alternative.
+State the chosen change, where it belongs, which behavior it preserves, and how to verify it. When two options are in play, explain what justifies the choice.
+
+Carry forward the user's desired outcome, why it matters when known, and an observable success example from `01-idea.md` or the original request when Step 0 settled ideation. Identify consequential agent choices as such. Give the success example a corresponding verification case or procedure in `04-tasks.md`.
+
+Record each assumption that could change scope, observable behavior, or verification next to the decision it affects, even when ideation was already paid at Step 0. Cite the repo evidence or state the reversible default used, linking the Grill decision ID when available. Route unresolved high-impact choices through Grill.
+
+## UI design and verification
+
+For a new screen or a material change to layout, navigation, or a user flow, record one recommended direction under `## UI design and verification`:
+
+- Who is using the screen, what they came to do, and which content and primary action should be visible on entry.
+- Which existing screens, components, and tokens guide the design. For a redesign, link the current screen or a baseline screenshot when available. Explain any intentional departure from an established pattern.
+- How the layout and primary action adapt at relevant viewport sizes, and what users see or do in the affected states, such as loading, empty, error, or recovery.
+- Which observable outcomes will verify the direction. Carry active Grill decision IDs and any selected sketch or prototype forward. Use stable check IDs from [04-tasks.md](04-tasks.md) for the browser checks.
+
+For a small change following an established pattern, one or two lines in the recommendation can name the reused pattern and the visible outcome to check. Omit this guidance from designs with no UI impact.
 
 ## Test seams & boundaries
 
@@ -40,6 +56,14 @@ State chosen option, pattern (e.g., Strategy, Adapter, or direct implementation)
 
 Never drop: trust-boundary validation, data-loss error handling, security/accessibility, or explicit user requirements.
 
+## Release and operational evidence
+
+For changes to delivery workflows, infrastructure, runtime configuration, or migrations, record affected environments, rollout order and mixed-version expectations, an observable health signal, and a rollback or recovery procedure with a trigger and owner. Use existing project runbooks where applicable. Mark checks that require a later environment or approval and carry runnable checks into `04-tasks.md`. If credentials, permissions, or publishing controls change, record the intended boundary and a safe way to verify it.
+
+For an explicit performance target or material hot-path change, record the representative workload and size, metric, target or baseline, and how to measure before and after under comparable conditions. Use repository-defined thresholds. For a DB workload, note the engine version and the query, index, migration, or configuration evidence relevant to the decision.
+
+For a materially changed public interface, name affected callers and one observable compatibility check. Use the existing contract format, and describe any intended transition for callers.
+
 ## Proposed Has (orchestrator applies to card)
 
-## Has API / DB (proposed)
+- `Has UI / API / DB / auth/PII/schema`: `<yes | no | unknown>` for each flag with 1-line repo evidence (include API/DB contract scope if `yes` or `tiny-contract-tweak` candidate).

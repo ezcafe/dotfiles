@@ -5,11 +5,13 @@ description: >-
   enforcing Verify gate (max 3). Use for my-dev-flow-v3-code.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
-  version: "3.1"
+  version: "3.2"
   spec: "https://agentskills.io"
 ---
 
 # my-dev-flow-v3-code
+
+One lead owns Build and Verify. Use [optional UI, backend and DB specialists](references/specialists.md) only inside an explicitly enabled `build` dispatch. Solo runs and fixes use one writer.
 
 Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md).
 
@@ -22,6 +24,8 @@ NO PRODUCTION CODE FOR NON-TRIVIAL BEHAVIOR WITHOUT A FAILING TEST FIRST
 ```
 
 Red → verify fail → minimal Green → verify pass → Refactor for behavior/non-trivial code (delete code written before its failing test). Trivial wiring/copy/config/deletions verify via existing tests + `Verify`. Reuse existing helpers/stdlib per `03-design.md`, keep blast radius within `Owned files`, preserve trust-boundary validation/error handling/security/a11y, mark deliberate limits `shortcut: <limit>, <when to upgrade>`, and report `Skipped / Risks`.
+
+Before Verify, inspect the cumulative diff against the original build baseline, including staged, unstaged, and untracked changes. For solo work, capture the starting state of the affected paths before editing. Each draft hunk should implement or verify a requirement, preserve an affected contract, or remove code made unused by this change. Remove unrelated draft edits within your scope, preserve pre-existing work, and escalate out-of-scope edits through the existing handoff.
 
 ## Build prerequisites
 

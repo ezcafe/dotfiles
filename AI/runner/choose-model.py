@@ -139,9 +139,11 @@ def read_inventory(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("role", choices=ROLE_TIERS)
+    parser.add_argument("role", nargs="?", choices=ROLE_TIERS)
+    parser.add_argument("--discover", action="store_true",
+                        help="Print a launchable inventory for reuse with --inventory")
     parser.add_argument("--inventory", type=argparse.FileType("r"),
-                        help="Fresh launchable model inventory as JSON. Use - for stdin.")
+                        help="Run-local launchable model inventory as JSON. Use - for stdin.")
     parser.add_argument("--runtime", action="append", default=[],
                         help="Restrict to a runtime this launcher can use (repeatable)")
     parser.add_argument("--author-family", action="append", default=[],
@@ -153,6 +155,16 @@ def main():
     parser.add_argument("--unavailable", action="append", default=[],
                         help="Unavailable runtime, model ID, or LLM family (repeatable)")
     args = parser.parse_args()
+    if args.discover:
+        if args.role or args.inventory or args.author_family or args.family or args.unavailable or args.demanding:
+            parser.error("--discover only accepts --runtime filters")
+        models, skipped = discover(args.runtime)
+        for message in skipped:
+            print(message, file=sys.stderr)
+        print(json.dumps(models, separators=(",", ":")))
+        return 0 if models else 1
+    if not args.role:
+        parser.error("provide a role or use --discover")
     if args.inventory is None:
         models, skipped = discover(args.runtime)
     else:

@@ -17,7 +17,7 @@
 | `parent-only Next` | Next step is `gate-b`, `gate-c`, or `finalize-lens-plan`. |
 | `skill-boundary:<skill>` | Current skill is finished and the next stage belongs to another skill (for example `design` → `design-review`). |
 | `hitl:<kind>` | Subagent needs user confirmation, grill frontier answers, or a waiver. |
-| `candidate-apply` | Subagent returned `proposed Has`, `candidate design-stale`, or `candidate Status: done\|paused`. |
+| `candidate-apply` | Subagent returned `proposed Has`, `candidate design-stale`, or a Gate C action receipt. |
 | `verify-cap` | `build` or `fix-*` hit 3 `verify-fail` attempts. |
 
 ## Parent-relay HITL walkthrough
@@ -28,11 +28,12 @@ Ideation example:
 2. Subagent writes Q1 into 01-idea.md and stops with:
      Stop reason: hitl:ideation
      Blocked / questions for user: "Should guests be able to checkout without an account?"
-3. Parent asks the user, gets "Yes, guest checkout is required", and stamps:
-     Notes: ideation-confirmed
-     Provenance: ideation-confirmed — user: "Yes, guest checkout is required"
-4. Parent re-runs [SKILL.md — Turn loop](../../SKILL.md#turn-loop) → Next is now `design-phase` (Mode `simple`) or `gate-a` (Mode `full`).
-5. Parent spawns a fresh subagent for that new Expected Next.
+3. Parent relays Q1, appends the user's answer ("Yes, guest checkout is required") to 01-idea.md,
+   and re-spawns ideation to record a numbered ### Playback 1 blockquote (hitl:ideation-confirm).
+4. Once the user confirms Playback 1, parent runs:
+     card-ops.py note <run_dir> --token ideation-confirmed --idea-playback 1 --quote "<verbatim reply>"
+5. Parent re-runs [SKILL.md — Turn loop](../../SKILL.md#turn-loop) → Next is now `design-phase` (Mode `simple`) or `gate-a` (Mode `full`).
+6. Parent spawns a fresh subagent for that new Expected Next.
 ```
 
 ```text
@@ -54,6 +55,6 @@ Grill example:
 |-------|-------|
 | Parent runs `build` inline while orchestrating | Spawn a fresh `my-dev-flow-v3-code` subagent |
 | One subagent crosses from `design` into `design-review` | Hard-stop at skill boundary and let parent spawn `my-dev-flow-v3-design-review` |
-| `merge` subagent writes `Status: done` on `00-run.md` | Return `candidate Status: done`; parent stamps `Status: done` |
+| `merge` subagent writes `Status: done` on `00-run.md` | Return the action receipt. The parent records the result and derives status. |
 | Subagent uses `AskQuestion` during ideation/grill | Write question to artifact, return `Blocked / questions for user`, let parent relay |
-| Parent skips [models.md](../models.md) when spawning | Check [spawn-contract.md](../spawn-contract.md) + [models.md](../models.md) and print startup line |
+| Parent launches without verifying model/effort or reviewer independence | Use the active run's inventory and author families under [models.md](../models.md). Report the pairing once and log each launch. |

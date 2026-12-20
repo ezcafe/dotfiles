@@ -8,9 +8,9 @@
 3. **Parallel Design Review:**
    - Both `api-contract-review` and `db-design-review` are unpaid, so the parent spawns **two** `my-dev-flow-v3-design-review` subagents in parallel in the same turn (`Next: api|db`).
    - Once both return `clean`, parent spawns `my-dev-flow-v3-design-review` for general `design-review` → `clean`.
-4. **TDD review & Blocking Gate B:**
+4. **TDD review & Auto Gate B:**
    - `04-tasks.md` has Planned tests, so parent runs `tdd-review` → `04a-tdd-test-review.md` `clean`.
-   - Parent runs `gate-b` inline (always blocking in Mode `full`), records `Gate B approved: yes — gen:0` + user quote provenance, records `Owned files` + `Pre-dispatch baseline`, and spawns `build` → `verify-pass`.
+   - With `auth=no`, known API/DB scope, no backloop, and no breaking, destructive, or explicit blocking note, parent settles [Gate B](../gate-b.md#tier) with `gate-b auto — gen:0`. Parent records `Owned files` + `Pre-dispatch baseline` and spawns `build` → `verify-pass`.
 5. **Post-Build (E1 order):**
    - `Lens plan` is still `none` while `Has API/DB` are `yes`, so parent runs `finalize-lens-plan` inline **first** (setting `Lens plan: api, db`).
    - Next, parent runs independent `smoke` (`Smoke source: Smoke-Task`) **before** `adversarial` (E1 rule).

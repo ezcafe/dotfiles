@@ -1,7 +1,7 @@
 # Cutover → v3
 
 - **New runs:** Always use `my-dev-flow-v3` and `my-dev-flow-v3-*` subflows.
-- **v1 & v2 removed:** `my-dev-flow` and `my-dev-flow-v2*` are removed from `AI/skills/`.
+- **v1 & v2 removed:** `my-dev-flow` and `my-dev-flow-v2*` are removed from `AI/skills/`. If a runtime keeps a separate synced/global skills folder (for example `~/.cursor/skills/` or `~/.gemini/antigravity-cli/skills/`), prune old v1/v2 copies there so only `my-dev-flow-v3*` surfaces.
 
 | Topic | v2 | v3 |
 |-------|----|----|
