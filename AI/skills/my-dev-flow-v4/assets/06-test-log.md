@@ -14,12 +14,10 @@
 
 ## Acceptance evidence
 
-<!-- Canonical parsed revisions live in the header (**Verified revision:** and **Smoke revision:**). Record per-execution state in the table below. -->
+| Case from 04 | Required | Command or procedure | Red → Green & boundary check | Outcome and evidence | Paths, contract or fixture exercised | Tested state and environment | Tested revision |
+|--------------|----------|----------------------|------------------------------|----------------------|--------------------------------------|------------------------------|-----------------|
 
-| Case from 04 | Required | Command or procedure | Red → Green & boundary check | Outcome and evidence | Paths, contract or fixture exercised | Tested state and environment |
-|--------------|----------|----------------------|------------------------------|----------------------|--------------------------------------|------------------------------|
-
-Outcomes: `PASS`, `FAIL`, `BLOCKED`, `NOT RUN`. Preserve prior rows on rerun.
+Start the outcome cell with `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`, followed by the observed evidence or its reference. Write the exact verified revision in the last cell. Preserve prior rows on rerun.
 
 For shared checks, keep one row per execution. On rerun, append a new row under the same check ID with its own evidence reference and capture time. Record the exercised inputs and the tested state for that execution so a reviewer can check freshness after later runs.
 

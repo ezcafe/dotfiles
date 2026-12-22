@@ -21,25 +21,32 @@ _SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from _acceptance import unpaid_checks
 from _card_lib import (
     ALL_LENS_IDS,
-    DESIGN_REVIEW_INPUTS,
+    DESIGN_REVIEW_OUTPUTS,
+    DESIGN_VERDICTS,
     GATE_C_ACTIONS,
     GATE_C_TARGET_FIELDS,
     ISOLATED_DESIGN_REVIEWS,
+    WRITER_STAGES,
     append_run_log,
     build_prompt_payload,
+    card_json_object,
     delivery_intent,
     delivery_target_matches,
+    design_artifact_inputs,
     first_result as read_first_result,
     format_prompt_block,
     gate_b_design_revision,
+    design_review_receipt,
     get_field,
     has_note,
     is_valid_stage,
     join_csv_tokens,
     now_hhmm,
     now_iso,
+    parse_card,
     parse_has_raw,
     read_lines,
     require_single_line,
@@ -51,6 +58,7 @@ from _card_lib import (
     valid_delivery_target,
     write_lines,
     write_text_atomic,
+    writer_attempt,
 )
 
 
@@ -274,6 +282,8 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         "## Runtime",
         "- **Round:** 0",
         "- **Pending parallel:** none",
+        "- **Design review receipts:** {}",
+        "- **Design review dispatch:** {}",
         "- **Author families:** Design: none | Code: none",
         "",
         "## Run log",
@@ -503,6 +513,18 @@ def cmd_stale(args: argparse.Namespace) -> dict:
 def cmd_verify(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     gen = int(get_field(lines, "Gate B settle gen") or "0")
+    attempt = recorded_writer(lines)
+    if args.writer_attempt or attempt:
+        if not attempt or attempt["id"] != args.writer_attempt or not attempt.get("worker"):
+            raise SystemExit("Verify requires the bound writer attempt")
+        if attempt["generation"] != str(gen) or attempt["baseline"] != get_field(lines, "Pre-dispatch baseline"):
+            raise SystemExit("Writer generation or scope changed; reconcile before Verify")
+        if args.result == "pass" and args.scope_compare != "dispatch":
+            raise SystemExit("A writer Verify pass requires --scope-compare dispatch")
+        if attempt.get("verify"):
+            if attempt["verify"] != args.result or attempt.get("revision") != args.revision:
+                raise SystemExit("Verify already recorded a different receipt for this writer attempt")
+            return {"ok": True, "action": "verify", "result": args.result, "writer_attempt": attempt["id"]}
     if args.result == "pass":
         revision = (args.revision or "").strip()
         if not revision or revision.lower() == "none" or len(revision.splitlines()) != 1:
@@ -525,14 +547,19 @@ def cmd_verify(args: argparse.Namespace) -> dict:
         lines = set_field(lines, "Last verify settle-gen", str(gen), section="## Gates & Verify")
         lines = set_field(lines, "Last verify revision", revision, section="## Gates & Verify")
         lines = append_run_log(lines, f"verify-pass · settle-gen:{gen}")
-        if (get_field(lines, "Last stage") or "").strip().lower() == "fix-review":
+        if (attempt.get("stage") or get_field(lines, "Last stage") or "").strip().lower() == "fix-review":
             set_section_result(args.run_dir / "05-review-log.md", "Merged", "pending", only_if={"needs fix"})
     else:
         cur_attempts = int(get_field(lines, "Verify attempts") or "0")
         attempts = min(cur_attempts + 1, 3)
         lines = set_field(lines, "Verify attempts", str(attempts), section="## Gates & Verify")
         lines = set_field(lines, "Last Verify", "verify-fail", section="## Gates & Verify")
+        if attempt:
+            lines = set_field(lines, "Last verify settle-gen", str(gen), section="## Gates & Verify")
         lines = append_run_log(lines, f"verify-fail · attempt {attempts}/3")
+    if attempt:
+        attempt.update(verify=args.result, revision=args.revision)
+        lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
     write_lines(card, lines)
     return {"ok": True, "action": "verify", "result": args.result}
 
@@ -648,29 +675,42 @@ def design_review_fingerprint(run_dir: pathlib.Path, lines: list[str]) -> str | 
         root = discover_repo_root(run_dir)
     except SystemExit:
         return None
-    digest = hashlib.sha256()
-    for name in ("01-idea.md", "02-analysis.md", *DESIGN_REVIEW_INPUTS):
-        path = run_dir / name
-        digest.update(name.encode() + b"\0")
-        digest.update(hashlib.sha256(path.read_bytes()).digest() if path.is_file() else b"missing")
-    context = [
-        get_field(lines, field) for field in (
-            "Slug", "Mode", "Review profile", "Has UI / API / DB / auth/PII/schema",
-            "Gate B settle gen", "Notes", "Provenance", "Author families",
-        )
-    ]
-    digest.update(json.dumps(context).encode())
-    digest.update(worktree_revision(root, run_dir.resolve()).encode("ascii"))
-    return digest.hexdigest()
-
-
-def design_review_receipt(review: pathlib.Path, inputs: str) -> str:
-    return f"{inputs}:{hashlib.sha256(review.read_bytes()).hexdigest()}"
+    fields, _ = parse_card("\n".join(lines))
+    inputs = (design_artifact_inputs(run_dir, fields), fields.get("gate b settle gen", "0"),
+              worktree_revision(root, run_dir.resolve()))
+    return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
 def cmd_review_inputs(args: argparse.Namespace) -> dict:
     _, lines = load_card(args.run_dir)
     return {"ok": True, "action": "review-inputs", "review_inputs": design_review_fingerprint(args.run_dir, lines)}
+
+
+def cmd_review_start(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    router = load_router()
+    fields, _ = router.parse_card("\n".join(lines))
+    route = router.evaluate(args.run_dir)
+    if route["next"] != args.stage or route["validation_errors"]:
+        raise SystemExit(f"Design review is not ready: {route['reason']}")
+    digest = design_review_fingerprint(args.run_dir, lines)
+    if not digest:
+        raise SystemExit("Design review requires a Git worktree")
+    dispatch = card_json_object(fields, "design review dispatch")
+    if dispatch and not args.reconciled:
+        raise SystemExit("Confirm the previous design reviewer stopped and supply --reconciled before replacing its dispatch")
+    evidence = require_single_line(args.reconciled, "--reconciled") if args.reconciled else None
+    receipts = card_json_object(fields, "design review receipts")
+    for name in DESIGN_REVIEW_OUTPUTS[args.stage]:
+        receipts.pop(name, None)
+        reset_result_in_file(args.run_dir / name, "pending", only_if=DESIGN_VERDICTS)
+    dispatch = {"stage": args.stage, "id": uuid.uuid4().hex, "digest": digest}
+    lines = set_field(lines, "Design review dispatch", json.dumps(dispatch), section="## Runtime")
+    lines = set_field(lines, "Design review receipts", json.dumps(receipts), section="## Runtime")
+    if evidence:
+        lines = append_run_log(lines, f"Design review reconciled · {evidence}")
+    write_lines(card, lines)
+    return {"ok": True, "action": "review-start", "review_dispatch": dispatch["id"], "review_inputs": digest}
 
 
 def cmd_revision(args: argparse.Namespace) -> dict:
@@ -784,6 +824,24 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
             raise SystemExit("Only blocking approvals use --request and --request-id")
         if route["validation_errors"] or route["next"] != "gate-b" or route["gate_b_tier"] != "auto":
             raise SystemExit(f"Gate B {args.tier} requires an eligible Gate B route: {route['reason']}")
+    elif route["validation_errors"] or route["next"] != "gate-b":
+        raise SystemExit(f"Gate B blocking requires a ready design and test plan: {route['reason']}")
+
+    receipts = card_json_object(fields, "design review receipts")
+    known_reviews = {name for outputs in DESIGN_REVIEW_OUTPUTS.values() for name in outputs}
+    bound = {name: receipt.partition("@")[2] for name, receipt in receipts.items()
+             if name in known_reviews and isinstance(receipt, str) and "@" in receipt}
+    if bound:
+        current_inputs = design_review_fingerprint(args.run_dir, lines)
+        stale = sorted(name for name, digest in bound.items() if digest != current_inputs)
+        if stale:
+            for name in stale:
+                receipts.pop(name)
+            lines = set_field(lines, "Design review receipts", json.dumps(receipts), section="## Runtime")
+            lines = set_field(lines, "Gate B request", "none", section="## Gates & Verify")
+            write_lines(card, append_run_log(lines, "Gate B deferred · review source changed"))
+            return {"ok": True, "action": "gate-b-review-stale", "stale_review": stale,
+                    "route": router.evaluate(args.run_dir)}
 
     revision = gate_b_design_revision(args.run_dir, fields)
     if args.tier == "auto":
@@ -791,8 +849,6 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
         lines = add_note_token(lines, f"gate-b auto — gen:{gen}")
         lines = append_run_log(lines, f"gate-b auto — gen:{gen}")
     elif args.tier == "blocking":
-        if route["validation_errors"] or route["next"] != "gate-b":
-            raise SystemExit(f"Gate B blocking requires a ready design and test plan: {route['reason']}")
         lines, request_id = approval_request(args, card, lines, "B", {"generation": gen, "revision": revision})
         if request_id:
             return {"ok": True, "action": "gate-b-request", "request_id": request_id}
@@ -843,6 +899,8 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
     workers = json.loads(get_field(lines, "Parallel workers") or "{}")
     recorded_inputs = get_field(lines, "Parallel review inputs") or "none"
     if args.set:
+        if recorded_writer(lines):
+            raise SystemExit("Reconcile the in-flight writer before starting parallel workers")
         if cur:
             raise SystemExit("Reconcile the current parallel batch before starting another")
         nxt = parse_csv_tokens(args.set)
@@ -926,9 +984,19 @@ def cmd_scope(args: argparse.Namespace) -> dict:
     snapshots_path = args.run_dir / ".scope-baselines.json"
     snapshots = json.loads(snapshots_path.read_text(encoding="utf-8")) if snapshots_path.is_file() else {}
     if args.compare:
-        if args.owned or args.baseline or args.git_baseline:
+        if args.owned or args.baseline or args.git_baseline or args.stage:
             raise SystemExit("Use --compare independently of baseline or scope updates")
         return compare_saved_scope(args, lines, args.compare)
+    if recorded_writer(lines):
+        raise SystemExit("Reconcile the current writer before replacing its dispatch baseline")
+    if args.stage:
+        router = load_router()
+        fields, _ = router.parse_card("\n".join(lines))
+        route = router.evaluate(args.run_dir)
+        if not args.git_baseline or not args.owned or args.baseline:
+            raise SystemExit("A writer dispatch requires --owned and --git-baseline")
+        if route["validation_errors"] or route["next"] != args.stage or "design-backloop" in router.active_stale_flags(fields):
+            raise SystemExit(f"Writer stage is not ready: {route['reason']}")
     owned = require_single_line(args.owned, "--owned") if args.owned else None
     if owned:
         lines = set_field(lines, "Owned files", owned, section="## Runtime")
@@ -947,8 +1015,45 @@ def cmd_scope(args: argparse.Namespace) -> dict:
         if not get_field(lines, "Build baseline"):
             lines = set_field(lines, "Build baseline", baseline, section="## Runtime")
         lines = set_field(lines, "Pre-dispatch baseline", baseline, section="## Runtime")
+    out = {"ok": True, "action": "scope", "owned": owned or "unchanged", "baseline": baseline or "unchanged"}
+    if args.stage:
+        attempt = {"id": uuid.uuid4().hex, "stage": args.stage, "baseline": baseline,
+                   "generation": get_field(lines, "Gate B settle gen") or "0"}
+        lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
+        lines = append_run_log(lines, f"Writer reserved · {args.stage} · {attempt['id']}")
+        out["writer_attempt"] = attempt["id"]
     write_lines(card, lines)
-    return {"ok": True, "action": "scope", "owned": owned or "unchanged", "baseline": baseline or "unchanged"}
+    return out
+
+
+def recorded_writer(lines: list[str]) -> dict:
+    return writer_attempt({"writer attempt": get_field(lines, "Writer attempt") or "{}"})
+
+
+def cmd_writer(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    attempt = recorded_writer(lines)
+    if args.worker is not None:
+        attempt_id, sep, worker_id = args.worker.partition("=")
+        if not sep or not attempt or attempt["id"] != attempt_id:
+            raise SystemExit("--worker requires the in-flight ATTEMPT=WORKER")
+        worker = require_single_line(worker_id, "worker ID")
+        if attempt.get("worker") and attempt["worker"] != worker:
+            raise SystemExit("A different worker owns this attempt; reconcile before replacement")
+        attempt["worker"] = worker
+    elif args.retry is not None:
+        if not attempt or attempt["id"] != args.retry or not args.evidence:
+            raise SystemExit("--retry requires the in-flight attempt and evidence its writer stopped or never launched")
+        if attempt.get("verify"):
+            raise SystemExit("Finish the recorded Verify receipt before retrying this writer")
+        evidence = require_single_line(args.evidence, "--evidence")
+        lines = append_run_log(lines, f"Writer released · {attempt['stage']} · {attempt['id']} · {evidence}")
+        attempt = {}
+    else:
+        return {"ok": True, "action": "writer", "attempt": attempt}
+    lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
+    write_lines(card, lines)
+    return {"ok": True, "action": "writer", "attempt": attempt}
 
 
 def cmd_lens_plan(args: argparse.Namespace) -> dict:
@@ -1304,9 +1409,27 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     stage = require_single_line(args.stage, "--stage")
     if not is_valid_stage(stage):
         raise SystemExit(f"Unknown --stage '{stage}' (expected a valid stage ID from SKILL_MAP, lens-<id>, or step-0)")
+    attempt = recorded_writer(lines)
+    if args.writer_attempt or args.writer_worker or attempt:
+        if (
+            not attempt or attempt["id"] != args.writer_attempt or attempt["stage"] != stage
+            or not args.writer_worker or attempt.get("worker") != args.writer_worker
+            or not attempt.get("verify")
+        ):
+            raise SystemExit("Finish requires the in-flight writer attempt, its worker and a recorded Verify receipt")
+        lines = set_field(lines, "Writer attempt", "{}", section="## Runtime")
     review_stages = tuple(ISOLATED_DESIGN_REVIEWS) if stage == "api|db" else (stage,) if stage in ISOLATED_DESIGN_REVIEWS else ()
-    if args.review_inputs is not None and not review_stages:
-        raise SystemExit("--review-inputs is only valid for isolated API/DB review stages")
+    router = load_router()
+    fields, _ = router.parse_card("\n".join(lines))
+    dispatch = card_json_object(fields, "design review dispatch")
+    strict_review = "design review receipts" in fields
+    if args.review_inputs is not None and stage not in DESIGN_REVIEW_OUTPUTS and stage != "api|db":
+        raise SystemExit("--review-inputs is only valid for design review stages")
+    if args.review_dispatch and (
+        dispatch.get("stage") != stage or dispatch.get("id") != args.review_dispatch
+        or dispatch.get("digest") != args.review_inputs
+    ):
+        raise SystemExit("Design review finish requires its original dispatch ID and inputs")
     pending = parse_csv_tokens(get_field(lines, "Pending parallel"))
     done = parse_csv_tokens(args.parallel_done)
     workers = json.loads(get_field(lines, "Parallel workers") or "{}")
@@ -1329,6 +1452,8 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             require_current_revision(args, revision)
     elif stage in pending or args.parallel_worker:
         raise SystemExit("Use --parallel-done to record a pending worker's receipt")
+    if strict_review and stage in DESIGN_REVIEW_OUTPUTS and not (done or args.review_dispatch):
+        raise SystemExit("Design review finish requires --review-dispatch and --review-inputs")
     if stage == "api|db" and (
         not args.review_inputs or not done
     ):
@@ -1346,12 +1471,28 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             elif read_first_result(isolated) == "clean":
                 receipt = design_review_receipt(isolated, args.review_inputs)
         lines = set_field(lines, f"Reviewed {isolated.stem}", receipt, section="## Runtime")
+    if args.review_dispatch or (done and review_stages):
+        outputs = tuple(ISOLATED_DESIGN_REVIEWS[item] for item in done) if done else DESIGN_REVIEW_OUTPUTS[stage]
+        receipts = card_json_object(fields, "design review receipts")
+        inputs = design_artifact_inputs(args.run_dir, fields)
+        for name in outputs:
+            path = args.run_dir / name
+            receipts.pop(name, None)
+            if not review_inputs_match:
+                if path not in stale_reviews:
+                    stale_reviews.append(path)
+            elif read_first_result(path) in DESIGN_VERDICTS:
+                receipts[name] = f"{design_review_receipt(path, inputs)}@{args.review_inputs}"
+        if strict_review:
+            lines = set_field(lines, "Design review receipts", json.dumps(receipts), section="## Runtime")
+        if args.review_dispatch:
+            lines = set_field(lines, "Design review dispatch", "{}", section="## Runtime")
     if stage == "fix-tdd-plan":
         router = load_router()
         review = args.run_dir / "04a-tdd-test-review.md"
         if read_first_result(review) != "needs more tests" or not router.has_planned_tests(args.run_dir / "04-tasks.md"):
             raise SystemExit("Finishing fix-tdd-plan requires open TDD findings and a revised plan with named tests")
-    if args.backloop_evidence is not None:
+    if args.backloop_evidence is not None and not stale_reviews:
         router = load_router()
         fields, _ = router.parse_card("\n".join(lines))
         review_stage = "design-verify-phase" if fields.get("mode") == "simple" else "design-review"
@@ -1403,6 +1544,9 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             rm_flags.append("review-stale")
         if args.clear_test_stale:
             test_log = args.run_dir / "06-test-log.md"
+            missing = unpaid_checks(args.run_dir, fields.get("last verify revision", ""))
+            if missing:
+                raise SystemExit("Cannot clear test-stale with unpaid acceptance evidence: " + ", ".join(missing))
             if profile == "skip-review":
                 smoke_ok = (
                     (router.field_in_file(test_log, "Smoke source") or "").lower() == "smoke-task"
@@ -1529,6 +1673,12 @@ def build_parser() -> argparse.ArgumentParser:
     ri.add_argument("run_dir", type=pathlib.Path)
     ri.set_defaults(func=cmd_review_inputs)
 
+    review_start = sub.add_parser("review-start", help="Record nonparallel design-review dispatch and inputs")
+    review_start.add_argument("run_dir", type=pathlib.Path)
+    review_start.add_argument("--stage", choices=sorted(DESIGN_REVIEW_OUTPUTS), required=True)
+    review_start.add_argument("--reconciled", help="Observed proof the previous reviewer stopped or never launched")
+    review_start.set_defaults(func=cmd_review_start)
+
     st = sub.add_parser("stale", help="Set or clear design-stale / review-stale / test-stale and reset 05*/06")
     st.add_argument("run_dir", type=pathlib.Path)
     st.add_argument("--review", action="store_true")
@@ -1543,6 +1693,7 @@ def build_parser() -> argparse.ArgumentParser:
     vf.add_argument("--result", required=True, choices=("pass", "fail"))
     vf.add_argument("--revision", help="Git commit or content fingerprint observed during Verify (required on pass)")
     vf.add_argument("--scope-compare", choices=("dispatch", "build"), help="Verify scope and revision using the same live snapshot")
+    vf.add_argument("--writer-attempt", help="Verify the in-flight writer attempt")
     vf.add_argument("--repo-root", type=pathlib.Path)
     vf.set_defaults(func=cmd_verify)
 
@@ -1583,9 +1734,18 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--owned", default=None)
     sc.add_argument("--baseline", default=None)
     sc.add_argument("--git-baseline", action="store_true")
+    sc.add_argument("--stage", choices=sorted(WRITER_STAGES), help="Reserve a writer attempt with this Git baseline")
     sc.add_argument("--compare", choices=("dispatch", "build"), help="Compare paths against a saved baseline")
     sc.add_argument("--repo-root", type=pathlib.Path, default=None, help="Explicit repository root for --git-baseline")
     sc.set_defaults(func=cmd_scope)
+
+    writer = sub.add_parser("writer", help="Inspect, bind or reconcile an in-flight writer")
+    writer.add_argument("run_dir", type=pathlib.Path)
+    writer_action = writer.add_mutually_exclusive_group()
+    writer_action.add_argument("--worker", help="Bind ATTEMPT=WORKER")
+    writer_action.add_argument("--retry", help="Release ATTEMPT after confirming it stopped or never launched")
+    writer.add_argument("--evidence", help="Observed worker recovery evidence")
+    writer.set_defaults(func=cmd_writer)
 
     lp = sub.add_parser("lens-plan", help="Set Lens plan (auto from Has flags or explicit)")
     lp.add_argument("run_dir", type=pathlib.Path)
@@ -1653,6 +1813,9 @@ def build_parser() -> argparse.ArgumentParser:
     fn.add_argument("--parallel-worker", action="append", default=[], help="Observed receipt owner as STAGE=ID")
     fn.add_argument("--repo-root", type=pathlib.Path)
     fn.add_argument("--review-inputs", help="Fingerprint from review-inputs at dispatch")
+    fn.add_argument("--review-dispatch", help="ID returned by review-start")
+    fn.add_argument("--writer-attempt", help="In-flight writer attempt ID")
+    fn.add_argument("--writer-worker", help="Observed worker returning the writer attempt")
     fn.add_argument("--clear-design-stale", action="store_true")
     fn.add_argument("--clear-review-stale", action="store_true")
     fn.add_argument("--clear-test-stale", action="store_true")

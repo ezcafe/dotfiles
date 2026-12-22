@@ -15,19 +15,25 @@ _SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from _acceptance import unpaid_checks
 from _card_lib import (
     ALL_LENS_IDS,
+    DESIGN_REVIEW_OUTPUTS,
     GATE_C_ACTIONS,
     SKILL_MAP,
     VALID_HAS,
     VALID_MODES,
     VALID_PROFILES,
     VALID_STATUSES,
+    WRITER_STAGES,
     build_prompt_payload,
+    card_json_object,
     clean_token,
+    current_design_verdict,
     delivery_intent,
     delivery_target_matches,
     design_confidence,
+    design_artifact_inputs,
     field_in_file,
     first_result,
     format_prompt_block,
@@ -42,6 +48,7 @@ from _card_lib import (
     parse_lens_plan,
     parse_tokens,
     skill_for,
+    writer_attempt,
 )
 
 
@@ -202,8 +209,11 @@ def validate_invariants(
         errors.append("Run endpoint must be local or delivery")
     try:
         delivery_intent(fields)
-    except ValueError:
-        errors.append("Invalid delivery intent")
+        card_json_object(fields, "design review receipts")
+        card_json_object(fields, "design review dispatch")
+        writer_attempt(fields)
+    except ValueError as exc:
+        errors.append(f"Invalid recorded workflow state ({exc})")
     if settle_gen is None or settle_gen < 0:
         errors.append(f"Invalid Gate B settle gen: '{fields.get('gate b settle gen', '')}' (expected integer >= 0)")
     if verify_attempts is None or verify_attempts < 0:
@@ -301,7 +311,10 @@ def validate_invariants(
     return errors
 
 
-def evaluate(run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_gate_c_approval: bool = False) -> dict[str, Any]:
+def evaluate(
+    run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_gate_c_approval: bool = False,
+    active_writer: str | None = None,
+) -> dict[str, Any]:
     run_file = run_dir / "00-run.md"
     if not run_file.is_file():
         return {
@@ -404,6 +417,23 @@ def evaluate(run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_ga
             "reason": f"Check the recorded {pending_action} target for a completed action before retrying",
             "blocked_by": ["Gate C action in flight"], "warnings": warnings, "validation_errors": validation_errors,
         }
+    try:
+        writer = writer_attempt(fields)
+    except ValueError:
+        writer = {}
+    if active_writer and (not writer or writer["id"] != active_writer or writer.get("verify")):
+        return {
+            "phase": "writer-wait", "next": "Stop — invalid writer attempt", "skill": "none",
+            "reason": "Writer attempt is absent, no longer current, or already verified",
+            "blocked_by": ["Invalid writer attempt"], "warnings": warnings, "validation_errors": validation_errors,
+        }
+    if writer and not active_writer:
+        return {
+            "phase": "writer-wait", "next": "writer-reconcile", "skill": "parent-inline",
+            "reason": f"Recover the recorded {writer['stage']} writer before dispatch",
+            "writer_attempt": writer["id"], "blocked_by": ["Writer attempt in flight"],
+            "warnings": warnings, "validation_errors": validation_errors,
+        }
     pause_fields = {**fields, "build armed": ""} if allow_pending_arm else fields
     if is_paused_wait(pause_fields, allow_gate_c_approval=allow_gate_c_approval):
         return {
@@ -478,6 +508,8 @@ def evaluate(run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_ga
             )
             if all(request["scope"].get(key) == value for key, value in expected.items()):
                 route["approval_request"] = request
+    if active_writer and route["next"] != writer["stage"]:
+        route.update(next="Stop — writer route changed", skill="none")
     return route
 
 
@@ -575,11 +607,18 @@ def eval_pre_build(
         return res("grill", "Grill is open (not a cold start) in Mode simple")
 
     design_present = first_result(run_dir / "03-design.md") == "done"
-    overall_03a = first_result(run_dir / "03a-design-review-log.md")
+    receipts = None
+    if "design review receipts" in fields:
+        try:
+            receipts = card_json_object(fields, "design review receipts")
+        except ValueError:
+            receipts = {}
+    inputs = design_artifact_inputs(run_dir, fields) if receipts is not None else None
+    overall_03a = current_design_verdict(run_dir, "03a-design-review-log.md", receipts, inputs)
     api_req = has["api"] in {"yes", "unknown"} and not tiny
     db_req = has["db"] in {"yes", "unknown"} and not tiny
-    api_03a = first_result(run_dir / "03a-api-contract-review.md")
-    db_03a = first_result(run_dir / "03a-db-design-review.md")
+    api_03a = current_design_verdict(run_dir, "03a-api-contract-review.md", receipts, inputs)
+    db_03a = current_design_verdict(run_dir, "03a-db-design-review.md", receipts, inputs)
 
     api_paid = (not api_req) or (api_03a == "clean")
     db_paid = (not db_req) or (db_03a == "clean")
@@ -653,7 +692,7 @@ def eval_pre_build(
     skip_04a = has_note_with_alias(fields, "04a-skipped", ("04a skipped",), warnings) and has_provenance(
         fields, "04a-skipped"
     )
-    res_04a = first_result(run_dir / "04a-tdd-test-review.md")
+    res_04a = current_design_verdict(run_dir, "04a-tdd-test-review.md", receipts, inputs)
     ok_04a = skip_04a or res_04a == "clean" or (not planned_tests and res_04a != "needs more tests")
     if design_clean and not ok_04a:
         if res_04a == "needs more tests":
@@ -859,9 +898,10 @@ def eval_post_build(
 
     # Row 20: test-stale active
     if "test-stale" in stale:
+        missing = unpaid_checks(run_dir, revision)
         if profile == "skip-review":
-            return res("smoke", "test-stale active under skip-review; re-run smoke")
-        return res("test-full" if profile == "full" else "test-lite", "test-stale active; re-run test suite")
+            return res("smoke", "test-stale active under skip-review; re-run smoke", missing)
+        return res("test-full" if profile == "full" else "test-lite", "test-stale active; re-run test suite", missing)
 
     def gate_c_auto_eligible() -> bool:
         confidence = design_confidence(run_dir, fields.get("confidence", ""))
@@ -942,6 +982,9 @@ def eval_post_build(
         if tests_success_skip:
             if not lenses_clean:
                 return res("Decision N", "skip-review Tests success met but Lenses are not clean", ["lenses not clean"])
+            missing = unpaid_checks(run_dir, revision)
+            if missing:
+                return res("smoke", "Acceptance evidence unpaid", missing)
             return gate_c_route()
         if smoke_current:
             return res("Decision N", "skip-review has Smoke-Task but escape Notes/Provenance or stale clear is missing", ["missing skip-review escape pair"])
@@ -961,6 +1004,9 @@ def eval_post_build(
     # Row 24 & 25: Gate C / merge
     tests_success = tests_success_std if profile in {"lite", "full"} else False
     if tests_success and review_clean and lenses_clean:
+        missing = unpaid_checks(run_dir, revision)
+        if missing:
+            return res("test-full" if profile == "full" else "test-lite", "Acceptance evidence unpaid", missing)
         return gate_c_route()
 
     return res("Decision N", "No Post-Build routing condition matched", ["unmatched post-build state"])
@@ -985,6 +1031,8 @@ def format_compact(result: dict[str, Any]) -> str:
         parts.append("delivery_actions=" + ",".join(result["delivery_actions"]))
     if result.get("approval_request"):
         parts.append("approval_request=" + result["approval_request"]["id"])
+    if result.get("writer_attempt"):
+        parts.append(f"writer_attempt={result['writer_attempt']}")
     parts.append(f"reason={result['reason']}")
     if result.get("pending_parallel"):
         parts.append(f"parallel={','.join(result['pending_parallel'])}")
@@ -1007,7 +1055,8 @@ def immediate_prompt_ready(route: dict[str, Any]) -> bool:
         not route["validation_errors"]
         and route["skill"] not in {None, "none", "parent-inline"}
         and "|" not in next_stage
-        and next_stage not in {"build", "fix-review", "fix-tests", "merge"}
+        and next_stage not in WRITER_STAGES and next_stage not in DESIGN_REVIEW_OUTPUTS
+        and next_stage != "merge"
     )
 
 
@@ -1029,8 +1078,9 @@ def main() -> int:
         action="store_true",
         help="Also emit the subagent handoff snapshot when Next maps to a subflow skill",
     )
+    parser.add_argument("--writer-attempt", help="Check the route from the assigned active writer")
     args = parser.parse_args()
-    result = evaluate(args.run_dir)
+    result = evaluate(args.run_dir, active_writer=args.writer_attempt)
     prompt_text: str | None = None
     if args.prompt and immediate_prompt_ready(result):
         prompt_text = load_prompt_block(args.run_dir, result["next"], bundle=result.get("bundle", ()))

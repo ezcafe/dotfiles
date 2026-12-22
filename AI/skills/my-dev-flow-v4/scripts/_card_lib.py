@@ -43,6 +43,7 @@ SKILL_MAP: dict[str, str] = {
     "merge": "my-dev-flow-v4-merge",
     "gate-b": "parent-inline",
     "gate-b-refresh": "parent-inline",
+    "writer-reconcile": "parent-inline",
     "gate-c": "parent-inline",
     "gate-c-reconcile": "parent-inline",
     "finish-local": "parent-inline",
@@ -71,6 +72,15 @@ ISOLATED_DESIGN_REVIEWS = {
     "db-design-review": "03a-db-design-review.md",
 }
 DESIGN_REVIEW_INPUTS = ("02b-grill.md", "03-design.md", "04-tasks.md")
+DESIGN_REVIEW_OUTPUTS = {
+    **{stage: (name,) for stage, name in ISOLATED_DESIGN_REVIEWS.items()},
+    "design-review": ("03a-design-review-log.md",),
+    "design-review-bundled": ("03a-design-review-log.md", *ISOLATED_DESIGN_REVIEWS.values(), "04a-tdd-test-review.md"),
+    "design-verify-phase": ("03a-design-review-log.md", *ISOLATED_DESIGN_REVIEWS.values(), "04a-tdd-test-review.md"),
+    "tdd-review": ("04a-tdd-test-review.md",),
+}
+WRITER_STAGES = {"build", "fix-review", "fix-tests"}
+DESIGN_VERDICTS = {"clean", "skipped", "needs update", "needs more tests"}
 
 
 def artifact_fingerprint(run_dir: pathlib.Path, names: Iterable[str]) -> str:
@@ -89,6 +99,47 @@ def gate_b_design_revision(run_dir: pathlib.Path, fields: dict[str, str]) -> str
     ))
     context = [fields.get(key, "") for key in ("mode", "review profile", "has ui / api / db / auth/pii/schema")]
     return hashlib.sha256(json.dumps([artifacts, *context]).encode()).hexdigest()
+
+
+def design_artifact_inputs(run_dir: pathlib.Path, fields: dict[str, str]) -> str:
+    artifacts = artifact_fingerprint(run_dir, ("01-idea.md", "02-analysis.md", *DESIGN_REVIEW_INPUTS))
+    context = [fields.get(key, "") for key in ("mode", "review profile", "has ui / api / db / auth/pii/schema")]
+    return hashlib.sha256(json.dumps([artifacts, *context]).encode()).hexdigest()
+
+
+def design_review_receipt(review: pathlib.Path, inputs: str) -> str:
+    return f"{inputs}:{hashlib.sha256(review.read_bytes()).hexdigest()}"
+
+
+def current_design_verdict(
+    run_dir: pathlib.Path, name: str, receipts: dict[str, str] | None, inputs: str | None,
+) -> str | None:
+    path = run_dir / name
+    result = first_result(path)
+    if result in DESIGN_VERDICTS and receipts is not None:
+        receipt = receipts.get(name, "")
+        if not isinstance(receipt, str) or receipt.partition("@")[0] != design_review_receipt(path, inputs):
+            return "pending"
+    return result
+
+
+def card_json_object(fields: dict[str, str], key: str) -> dict:
+    value = json.loads(fields.get(key, "{}"))
+    if not isinstance(value, dict):
+        raise ValueError(f"Invalid {key}")
+    return value
+
+
+def writer_attempt(fields: dict[str, str]) -> dict:
+    attempt = card_json_object(fields, "writer attempt")
+    if attempt and (
+        not isinstance(attempt.get("stage"), str) or attempt["stage"] not in WRITER_STAGES
+        or not all(isinstance(attempt.get(key), str) and attempt[key] for key in ("id", "generation", "baseline"))
+        or not isinstance(attempt.get("worker", ""), str)
+        or attempt.get("verify") not in (None, "pass", "fail")
+    ):
+        raise ValueError("Invalid writer attempt")
+    return attempt
 
 _PROVENANCE_SPLIT_RE = re.compile(r";\s+(?=[a-z0-9][a-z0-9-]*\s+—\s+)")
 
@@ -531,6 +582,21 @@ def build_prompt_payload(
         val = get_field(lines, label)
         if val and val.lower() not in {"none", "n/a", "design: none | code: none"}:
             snap[key] = val
+    if stage in WRITER_STAGES:
+        fields = {"writer attempt": get_field(lines, "Writer attempt") or "{}"}
+        attempt = writer_attempt(fields)
+        if attempt.get("stage") == stage:
+            snap["writer_attempt"] = attempt["id"]
+    if stage in DESIGN_REVIEW_OUTPUTS:
+        fields = {"design review dispatch": get_field(lines, "Design review dispatch") or "{}"}
+        dispatch = card_json_object(fields, "design review dispatch")
+        if dispatch.get("stage") == stage:
+            snap["review_dispatch"] = dispatch["id"]
+            snap["review_inputs"] = dispatch["digest"]
+        elif stage in ISOLATED_DESIGN_REVIEWS:
+            inputs = get_field(lines, "Parallel review inputs")
+            if inputs and inputs != "none":
+                snap["review_inputs"] = inputs
 
     evidence = [name for name in PROMPT_INPUTS[stage] if (run_dir / name).is_file()]
     if stage == "merge-findings":
@@ -573,7 +639,8 @@ def format_prompt_block(out: dict[str, Any]) -> str:
         f"Open: {', '.join(out['open'])}",
     ]
     extras = [f"{k}={s[k]}" for k in (
-        "stale", "lens_plan", "verify_revision", "owned_files", "baseline", "confidence", "tiny_contract_tweak"
+        "stale", "lens_plan", "verify_revision", "owned_files", "baseline", "writer_attempt",
+        "review_dispatch", "review_inputs", "confidence", "tiny_contract_tweak"
     ) if k in s]
     if extras:
         lines.append("Active: " + " | ".join(extras))

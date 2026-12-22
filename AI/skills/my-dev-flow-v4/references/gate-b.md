@@ -15,6 +15,8 @@ Prerequisite: **Design clean** ([results.md](results.md)) AND **`04a ok`**.
 
 On `gate-b-refresh`, stop any active writer, run `card-ops.py backloop <run_dir>`, and follow [design recovery](design-backloop.md). Review the current design and test plan before settling Gate B again. A legacy settle token with no revision follows the same recovery.
 
+Before settlement, a change to the recorded design artifacts or reviewed source invalidates the affected design-review receipts. When `gate-b` returns `gate-b-review-stale`, follow the returned route to renew them before requesting consent or settling automatically.
+
 ## Tier
 
 Risk-gated in both Mode `simple` and Mode `full`:

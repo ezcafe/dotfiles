@@ -18,7 +18,9 @@ For code review and lenses, confirm the worktree fingerprint before and after re
 
 - Run planned cases and slice checks from `04-tasks.md`; record command/procedure, outcome, evidence ref, and tested revision in `06-test-log.md`. Summary alone ≠ pass.
 - Preserve failure criteria on failed checks; changes to exercised paths, contracts, or fixtures invalidate affected checks.
-- `FAIL`, `BLOCKED`, `NOT RUN`, or stale required checks block success unless covered by user waiver + provenance ([hitl.md](hitl.md)).
+- `FAIL`, `BLOCKED`, `NOT RUN`, or stale required checks block success.
+
+Before local completion or Gate C, the router matches the planned test, slice, cross-slice, and pre-delivery check IDs to the latest acceptance rows. Each required row needs a command or procedure, `PASS` with evidence, and the current verified revision. The route lists unpaid IDs for a focused rerun. Smoke waivers apply to the Smoke stage and do not fill a missing named acceptance receipt.
 
 For planned UI checks, inspect the rendered screen and carry out the planned browser procedure after Build. For new screens and material changes, the independent test stage compares the screenshots against the chosen direction in `03-design.md` and walks through the primary action. In `06-test-log.md`, use the planned check ID and record the route or state, viewport, observation, and screenshot paths when captured. If a preview, browser, or screenshot inspection is unavailable, report the affected check as `BLOCKED` or `NOT RUN` with the reason.
 

@@ -27,6 +27,7 @@ Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug
 |---|-----------|---------------|
 | 1 | `Status` ∈ {`done`, `stopped`} | **Stop** |
 | 2 | A Gate C action is recorded as in flight | `gate-c-reconcile`; inspect before any retry or new approval |
+| 2b | A writer attempt is recorded as in flight | `writer-reconcile`; inspect before replacing a writer |
 | 2a | **Paused-wait** (`paused` + pending async arm, completed partial Gate C, or `waiting — …`) | **Stop — stay paused** |
 | 3 | `Status: paused` (not paused-wait) | *(fall-through)* |
 | 3a | Current Gate B token with a missing or changed reviewed revision | `gate-b-refresh` → start design backloop |
@@ -122,6 +123,7 @@ Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
 | `fix-tdd-plan` | `my-dev-flow-v4-design` | Rejected `04a` → corrected `04-tasks.md` → independent `tdd-review` |
 | `gate-b` | `parent-inline` | Card+`03a*` → settle token |
 | `gate-b-refresh` | `parent-inline` | Stale settlement → start design backloop |
+| `writer-reconcile` | `parent-inline` | In-flight writer → recover its returned result or confirm it stopped |
 | `build` | `my-dev-flow-v4-code` | `03`+`04` → code+`06` Smoke |
 | `finalize-lens-plan` | `parent-inline` | `Has` → `Lens plan` |
 | `smoke` | `my-dev-flow-v4-test` | `06` → `Smoke source: Smoke-Task` |

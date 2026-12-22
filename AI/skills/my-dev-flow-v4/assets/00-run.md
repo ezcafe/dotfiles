@@ -34,6 +34,9 @@
 
 - **Round:** 0
 - **Pending parallel:** none
+- **Design review receipts:** {}
+- **Design review dispatch:** {}
+- **Writer attempt:** {}
 - **Parallel workers:** {}
 - **Parallel review inputs:** none
 - **Author families:** Design: none | Code: none

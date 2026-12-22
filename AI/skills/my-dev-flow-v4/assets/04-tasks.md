@@ -8,6 +8,8 @@ Keep rows searchable by ID. Link to the design section for shared contracts and 
 
 For each slice, write the command or manual procedure and its expected observable outcome in `Done evidence`. For a behavior-preserving refactor, plan to run the same relevant checks before and after the edit. For a bug fix, use the planned regression case and its expected Red and Green outcomes.
 
+Use the slice ID for its Done evidence receipt, or start the cell with a shared check ID followed by a colon and the procedure. Use one stable ID per receipt. Mark a planned test `optional` in `Required for` only if it can be omitted. A release check whose timing starts with `post-rollout` is tracked after delivery.
+
 Map the design's observable success example to a named planned case or a `Done evidence` procedure. Keep the outcome in the user's terms, including when Step 0 settled ideation from the request.
 
 For [UI design and verification](03-design.md#ui-design-and-verification), give each planned visual check a stable ID and record it in `Done evidence` or `Cross-slice checks`. Specify the screen or route, representative data and state, relevant viewport sizes, and an observable result. For material UI changes, plan browser screenshots of the affected layout and a walkthrough of the primary action through its observable result. Use the project's existing browser tools and supported viewports. For small UI edits, keep the check focused on the affected area and state.

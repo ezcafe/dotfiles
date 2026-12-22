@@ -56,6 +56,19 @@ class CardOpsTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+    def stamp_design_fixture(self):
+        """Set up already-reviewed inputs for tests that exercise a later gate."""
+        card = self.run_dir / "00-run.md"
+        lines = card_ops.read_lines(card)
+        fields, _ = next_step.parse_card("\n".join(lines))
+        inputs = card_ops.design_artifact_inputs(self.run_dir, fields)
+        receipts = {path.name: card_ops.design_review_receipt(path, inputs)
+                    for path in self.run_dir.glob("03a-*.md")}
+        tdd = self.run_dir / "04a-tdd-test-review.md"
+        if tdd.is_file():
+            receipts[tdd.name] = card_ops.design_review_receipt(tdd, inputs)
+        card_ops.write_lines(card, card_ops.set_field(lines, "Design review receipts", json.dumps(receipts)))
+
     def test_failed_atomic_replace_preserves_card(self):
         card = self.run_dir / "00-run.md"
         card.write_text("original\n", encoding="utf-8")
@@ -418,6 +431,7 @@ class CardOpsTests(unittest.TestCase):
         lines = card_ops.add_provenance(lines, "grill-skip", 'user: "Skip grill for small bugfix"')
         card_ops.write_lines(self.run_dir / "00-run.md", lines)
 
+        self.stamp_design_fixture()
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
         self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
@@ -432,6 +446,109 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(res_post["phase"], "post-build")
         self.assertEqual(res_post["next"], "code-review-phase")
         self.assertEqual(res_post["validation_errors"], [])
+
+    def test_local_completion_recovers_writer_and_checks_acceptance_receipts(self):
+        root = self.run_dir
+        subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                        "commit", "--quiet", "--allow-empty", "-m", "fixture"], check=True)
+        workflow = root / ".my-docs/workflow/rounding"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "rounding", "--mode", "simple", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Round the displayed total to two decimals")
+        (workflow / "02b-grill.md").write_text("**Result:** frontier-empty\n")
+        (workflow / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        (workflow / "04-tasks.md").write_text(
+            "## Planned tests\n| Case | Name |\n| --- | --- |\n| T1 | rounds 1299 cents |\n"
+            "## Vertical slices\n| Slice | Goal |\n| --- | --- |\n| S1 | display total |\n"
+            "## Cross-slice checks\n| Check ID | Procedure |\n| --- | --- |\n| X1 | display and export agree |\n"
+            "## Release and operational checks\n| Check ID | Control | Timing |\n| --- | --- | --- |\n"
+            "| RC1 | fixture | pre-delivery |\n| RC2 | monitor | post-rollout |\n"
+        )
+        overview = workflow / "03a-design-review-log.md"
+        overview.write_text("**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-verify-phase")
+        review = run("review-start", "--stage", "design-verify-phase")
+        overview.write_text("**Result:** clean\n")
+        (workflow / "04a-tdd-test-review.md").write_text("**Result:** clean\n")
+        run("finish", "--stage", "design-verify-phase", "--review-inputs", review["review_inputs"],
+            "--review-dispatch", review["review_dispatch"])
+        run("gate-b", "--tier", "auto")
+        scope = ["--stage", "build", "--owned", "invoice.py", "--git-baseline"]
+        first_attempt = run("scope", *scope)["writer_attempt"]
+        run("writer", "--worker", f"{first_attempt}=stopped-worker")
+        writer = root / "invoice.py"
+        writer.write_text("partial implementation\n")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "writer-reconcile")
+        with self.assertRaisesRegex(SystemExit, "Reconcile the current writer"):
+            run("scope", *scope)
+        run("writer", "--retry", first_attempt, "--evidence", "Runtime confirms the worker stopped")
+        self.assertEqual(writer.read_text(), "partial implementation\n")
+        attempt = run("scope", *scope)["writer_attempt"]
+        self.assertNotEqual(attempt, first_attempt)
+        self.assertEqual(next_step.evaluate(workflow, active_writer=first_attempt)["skill"], "none")
+        run("writer", "--worker", f"{attempt}=current-worker")
+        self.assertEqual(next_step.evaluate(workflow, active_writer=attempt)["next"], "build")
+        writer.write_text("verified implementation\n")
+        revision = run("revision")["revision"]
+        verify = ["--writer-attempt", attempt, "--result", "pass", "--scope-compare", "dispatch", "--revision", revision]
+        run("verify", *verify)
+        run("verify", *verify)
+        self.assertEqual(run("writer")["attempt"]["verify"], "pass")
+        with self.assertRaisesRegex(SystemExit, "in-flight writer"):
+            run("finish", "--stage", "build", "--writer-attempt", attempt, "--writer-worker", "wrong-worker")
+        run("finish", "--stage", "build", "--writer-attempt", attempt, "--writer-worker", "current-worker")
+        self.write_clean_review(workflow)
+        updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
+        log = workflow / "06-test-log.md"
+        summary = f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        table = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision |\n"
+                 "| --- | --- | --- | --- | --- | --- | --- | --- |\n")
+        row = lambda case, outcome, tested: f"| {case} | yes | pytest | seen | {outcome} | invoice | fixture | {tested} |\n"
+        log.write_text(summary + table + row("T1", "PASS: receipt", revision) + row("S1", "PASS: old run", "worktree:old"))
+        self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["RC1", "S1", "X1"])
+        with self.assertRaisesRegex(SystemExit, "Acceptance evidence unpaid"):
+            run("finish-local")
+        passing = log.read_text() + "".join(row(case, "PASS: current run", revision) for case in ("S1", "X1", "RC1"))
+        log.write_text(passing + row("T1", "BLOCKED: fixture missing", revision))
+        self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["T1"])
+        log.write_text(passing)
+        run("finish-local")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "Stop")
+
+    def test_design_review_dispatch_rejects_changed_worktree_and_later_plan_edits(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/design"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "design", "--mode", "simple", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Fix rounding for invoices")
+        (workflow / "02b-grill.md").write_text("**Result:** frontier-empty\n")
+        (workflow / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        verdict = workflow / "03a-design-review-log.md"
+        dispatch = run("review-start", "--stage", "design-verify-phase")
+        (self.run_dir / "source.py").write_text("changed source input\n")
+        verdict.write_text("**Result:** clean\n")
+        result = run("finish", "--stage", "design-verify-phase", "--review-dispatch", dispatch["review_dispatch"],
+                     "--review-inputs", dispatch["review_inputs"], "--route")
+        self.assertIn(verdict.name, result["stale_review"])
+        self.assertEqual(result["route"]["next"], "design-verify-phase")
+        dispatch = run("review-start", "--stage", "design-verify-phase")
+        verdict.write_text("**Result:** clean\n")
+        run("finish", "--stage", "design-verify-phase", "--review-dispatch", dispatch["review_dispatch"],
+            "--review-inputs", dispatch["review_inputs"])
+        self.assertEqual(next_step.evaluate(workflow)["next"], "gate-b")
+        (self.run_dir / "source.py").write_text("changed source after a clean review\n")
+        expired = run("gate-b", "--tier", "auto")
+        self.assertEqual(expired["action"], "gate-b-review-stale")
+        self.assertEqual(expired["route"]["next"], "design-verify-phase")
+        dispatch = run("review-start", "--stage", "design-verify-phase")
+        verdict.write_text("**Result:** clean\n")
+        run("finish", "--stage", "design-verify-phase", "--review-dispatch", dispatch["review_dispatch"],
+            "--review-inputs", dispatch["review_inputs"])
+        (workflow / "04-tasks.md").write_text("## Planned tests\n- T1 verifies rounding\n")
+        with self.assertRaisesRegex(SystemExit, "review is not clean"):
+            run("gate-b", "--tier", "auto")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-verify-phase")
 
     def test_has_flip_bumps_gen_drops_skip_review_and_resets_03a(self):
         self.run_cmd([
@@ -450,6 +567,7 @@ class CardOpsTests(unittest.TestCase):
         ])
         self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
         (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        self.stamp_design_fixture()
         self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
 
         out = self.run_cmd(["has-flip", str(self.run_dir), "--api", "yes"])
@@ -594,6 +712,7 @@ class CardOpsTests(unittest.TestCase):
             "02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean",
             "04a-tdd-test-review.md": "needs more tests",
         })
+        self.stamp_design_fixture()
         plan = self.run_dir / "04-tasks.md"
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "fix-tdd-plan")
         finish = ["finish", str(self.run_dir), "--stage", "fix-tdd-plan", "--route"]
@@ -601,8 +720,9 @@ class CardOpsTests(unittest.TestCase):
             self.run_cmd(finish)
         plan.write_text("## Planned tests\n\n- TC1 rounds a negative amount\n", encoding="utf-8")
         result = self.run_cmd(finish)
-        self.assertEqual(result["route"]["next"], "tdd-review")
+        self.assertEqual(result["route"]["next"], "design-verify-phase")
         self.write_results({"04a-tdd-test-review.md": "clean"})
+        self.stamp_design_fixture()
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
 
     def test_risk_gated_gate_b_allows_full_auto_when_low_risk_and_blocks_auth(self):
@@ -625,6 +745,7 @@ class CardOpsTests(unittest.TestCase):
             "03-design.md": "done", "03a-api-contract-review.md": "clean", "03a-design-review-log.md": "clean",
         })
         (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** medium\n")
+        self.stamp_design_fixture()
         out = self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
         self.assertEqual(out["tier"], "auto")
 
@@ -652,8 +773,9 @@ class CardOpsTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "eligible Gate B"):
                     self.run_cmd(settle)
         design.write_text("**Result:** done\n**Confidence:** high\n")
+        self.stamp_design_fixture()
         self.run_cmd(settle)
-        out = self.run_cmd(["finish", run_dir, "--stage", "design-verify-phase", "--route", "--prompt"])
+        out = self.run_cmd(["finish", run_dir, "--stage", "step-0", "--route", "--prompt"])
         self.assertEqual(out["route"]["next"], "build")
         self.assertNotIn("prompt", out)
         plan.write_text("## Planned tests\n\n- T1 rounds ties up\n")
@@ -667,6 +789,7 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(card_ops.read_first_result(self.run_dir / "04a-tdd-test-review.md"), "pending")
 
     def test_backloop_auto_requires_current_review_evidence_and_fresh_tdd_review(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
         self.run_cmd([
             "seed", str(self.run_dir), "--slug", "20261216-bl-auto", "--mode", "simple", "--profile", "lite",
             "--has", "no,no,no,no", "--ideation-confirmed", "Fix rounding bug in tax helper",
@@ -677,11 +800,15 @@ class CardOpsTests(unittest.TestCase):
         })
         (self.run_dir / "04-tasks.md").write_text("## Planned tests\n\n- Reject invalid inputs\n", encoding="utf-8")
         (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        self.stamp_design_fixture()
         gate_b = ["gate-b", str(self.run_dir), "--tier", "auto"]
         self.run_cmd(gate_b)
         self.run_cmd(["backloop", str(self.run_dir)])
         self.run_cmd(["design-update-done", str(self.run_dir)])
-        finish = ["finish", str(self.run_dir), "--stage", "design-verify-phase", "--backloop-evidence",
+        dispatch = self.run_cmd(["review-start", str(self.run_dir), "--stage", "design-verify-phase"])
+        finish = ["finish", str(self.run_dir), "--stage", "design-verify-phase",
+                  "--review-dispatch", dispatch["review_dispatch"], "--review-inputs", dispatch["review_inputs"],
+                  "--backloop-evidence",
                   "03a-design-review-log.md#impact confirms acceptance criteria, contracts, and risk are unchanged"]
         with self.assertRaises(SystemExit):
             self.run_cmd(finish)
@@ -691,6 +818,7 @@ class CardOpsTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_cmd(gate_b)
         self.write_results({"04a-tdd-test-review.md": "clean"})
+        self.stamp_design_fixture()
         self.assertEqual(next_step.evaluate(self.run_dir)["gate_b_tier"], "auto")
         self.run_cmd(gate_b)
         self.run_cmd(["backloop-clear", str(self.run_dir)])
@@ -699,6 +827,7 @@ class CardOpsTests(unittest.TestCase):
         self.run_cmd(["backloop", str(self.run_dir)])
         self.run_cmd(["design-update-done", str(self.run_dir)])
         self.write_results({"03a-design-review-log.md": "clean", "04a-tdd-test-review.md": "clean"})
+        self.stamp_design_fixture()
         result = next_step.evaluate(self.run_dir)
         self.assertEqual((result["next"], result["gate_b_tier"]), ("gate-b", "blocking"))
         with self.assertRaises(SystemExit):
@@ -711,6 +840,7 @@ class CardOpsTests(unittest.TestCase):
         ])
         self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
         (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        self.stamp_design_fixture()
         card = self.run_dir / "00-run.md"
         lines = card_ops.set_field(card_ops.read_lines(card), "Status", "paused")
         lines = card_ops.set_field(lines, "Build armed", "pending async")
@@ -781,6 +911,7 @@ class CardOpsTests(unittest.TestCase):
             self.run_cmd(["backloop-clear", str(self.run_dir)])
         self.run_cmd(["design-update-done", str(self.run_dir)])
         self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
+        self.stamp_design_fixture()
         self.run_cmd(["gate-b", str(self.run_dir), "--tier", "blocking", "--quote", "Yes proceed with updated design"])
         self.run_cmd(["backloop-clear", str(self.run_dir)])
         lines = card_ops.read_lines(self.run_dir / "00-run.md")
@@ -910,6 +1041,8 @@ class CardOpsTests(unittest.TestCase):
             "--profile", "full", "--has", "no,yes,yes,no",
         ])
         self.write_results({"03-design.md": "done", "03a-api-contract-review.md": "needs update"})
+        card = self.run_dir / "00-run.md"
+        card.write_text(card.read_text().replace("- **Design review receipts:** {}\n", ""))
         db = self.run_dir / "03a-db-design-review.md"
         inputs = self.run_cmd(["review-inputs", str(self.run_dir)])["review_inputs"]
         self.assertTrue(inputs)
@@ -1185,6 +1318,7 @@ class CardOpsTests(unittest.TestCase):
                       "--ideation-confirmed", "Require authentication"])
         self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done",
                             "03a-design-review-log.md": "clean"})
+        self.stamp_design_fixture()
         command = ["gate-b", str(self.run_dir), "--tier", "blocking"]
         prepare = [*command, "--request", "Approve the reviewed sign-in design?"]
         request_id = self.run_cmd(prepare)["request_id"]
@@ -1193,6 +1327,7 @@ class CardOpsTests(unittest.TestCase):
         reply = [*command, "--request-id", request_id, "--quote", "yes"]
         design = self.run_dir / "03-design.md"
         design.write_text("**Result:** done\nUpdated design\n")
+        self.stamp_design_fixture()
         with self.assertRaisesRegex(SystemExit, "scope changed"):
             self.run_cmd(reply)
         request_id = self.run_cmd(prepare)["request_id"]
@@ -1237,14 +1372,19 @@ class CardOpsTests(unittest.TestCase):
 
     def test_gate_c_short_reply_and_pr_endpoint_are_durable(self):
         self.run_cmd(["seed", str(self.run_dir), "--slug", "pr-only", "--mode", "simple",
-                      "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery"])
+                      "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery",
+                      "--delivery-actions", "pr", "--quote", "Open the pull request and stop."])
         revision = "worktree:fixture-pr-only"
         self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
         updated = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
         self.write_clean_review(self.run_dir)
-        (self.run_dir / "06-test-log.md").write_text(
-            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
-        )
+        log = self.run_dir / "06-test-log.md"
+        summary = f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        receipt = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision |\n"
+                   "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+                   f"| T1 | yes | pytest | seen | PASS: expected invoice output | invoice | fixture | {revision} |\n")
+        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n- T1 verifies invoices\n")
+        log.write_text(summary + receipt)
         target = {"repo": "example/project", "head": "feature/pr-only", "base": "main", "draft": False}
         common = ["gate-c", str(self.run_dir), "--actions", "pr", "--revision", revision, "--finish-at", "pr"]
         command = [*common, "--target", f"pr={json.dumps(target)}"]
@@ -1254,14 +1394,20 @@ class CardOpsTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "scope changed"):
             self.run_cmd([*common, "--target", f"pr={json.dumps({**target, 'base': 'release'})}", *reply])
         self.run_cmd([*command, *reply])
-        attempt = self.run_cmd(["gate-c-start", str(self.run_dir), "--action", "pr",
-                                "--revision", revision, "--target", json.dumps(target),
-                                "--source-commit", FIXTURE_COMMIT])["attempt"]
+        start = ["gate-c-start", str(self.run_dir), "--action", "pr", "--revision", revision,
+                 "--target", json.dumps(target), "--source-commit", FIXTURE_COMMIT]
+        log.write_text(summary)
+        with self.assertRaisesRegex(SystemExit, "Acceptance evidence unpaid"):
+            self.run_cmd(start)
+        log.write_text(summary + receipt)
+        attempt = self.run_cmd(start)["attempt"]
         result = self.run_cmd(["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
                                "--result", "success", "--evidence", "PR #8", "--route",
                                "--source-commit", FIXTURE_COMMIT])
         self.assertEqual(result["route"]["next"], "Stop")
         self.assertEqual(next_step.evaluate(self.run_dir)["reason"], "Status is 'done'")
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.run_cmd(start)
 
     def test_git_commit_revision_requires_current_clean_worktree(self):
         def git(*args):

@@ -63,7 +63,7 @@ Run `card-ops.py upgrade .my-docs/workflow/<slug> [--profile lite|full]` (manual
 
 ### Build and Fix scope handoff
 
-Pre-dispatch (`build`, `fix-review`, `fix-tests`): run `card-ops.py scope <run_dir> --owned "<repo-relative files from 04-tasks.md>" --git-baseline` with other writers stopped. For a passing return, record Verify with `verify --result pass --revision <rev> --scope-compare dispatch` to check scope and revision in one snapshot. For a failed return, inspect `scope --compare dispatch` before recording failure. Use `scope --compare build` for cumulative changes. Preserve pre-existing dirty work and escalate unauthorized edits via Decision N. For independent slices, parent may enable [Build specialists](../my-dev-flow-v4-code/references/specialists.md). On restart, confirm prior writers stopped and check [Build checkpoints](references/verify-details.md#build-checkpoints).
+Reserve `build`, `fix-review`, and `fix-tests` with `card-ops.py scope <run_dir> --stage <id> --owned "<repo-relative files from 04-tasks.md>" --git-baseline` and use the [writer receipt protocol](references/spawn-contract.md#single-writer-recovery). For a failed return, inspect `scope --compare dispatch` before recording failure. Use `scope --compare build` for cumulative changes. Preserve pre-existing dirty work and escalate unauthorized edits via Decision N. For independent slices, the parent may enable [Build specialists](../my-dev-flow-v4-code/references/specialists.md).
 
 ### Resume and abort
 
@@ -84,6 +84,7 @@ Update the card and the relevant artifact as each stage settles, before reportin
 3. Open only what the **parent** needs: [spawn-contract.md](references/spawn-contract.md) + [models.md](references/models.md) for subflows; [gate-b.md](references/gate-b.md), [gate-c.md](references/gate-c.md), [verify.md](references/verify.md), or [lenses.md](references/lenses.md) for parent-inline routes.
 4. For `finish-local`, run `card-ops.py finish-local <run_dir>` and report the verified local result. If the worktree changed, inspect the delta and renew affected Verify, review and test evidence before finishing.
 5. For `gate-b-refresh`, invoke the [design backloop](references/gate-b.md#settle-generation) and re-route before launching another worker.
+6. For `writer-reconcile`, recover the [recorded writer](references/spawn-contract.md#single-writer-recovery) before starting or replacing a worker.
 
 ### Always-on safety checks
 
@@ -95,7 +96,7 @@ Discard subagent transcripts; keep only `00-run.md` and artifacts.
 
 1. **Scope (`build`, `fix-review`, `fix-tests`):** check scope and revision in the Verify command for a passing return. On a failed return, compare scope before recording failure.
 2. **`Has` & lenses:** apply `has-flip` on `proposed Has` flip to `yes`; record verified `operational-security` / `performance-check` / `reuse-existing-auth` notes ([lenses.md](references/lenses.md)).
-3. **Verify & stale:** record `verify --result pass --revision <rev> --scope-compare dispatch` or `--result fail` (Decision N at 3× fail). Apply `backloop`, `upgrade`, `design-update-done --delta "…"`, or `stale --review --test` as returned.
+3. **Verify & stale:** record `verify --result pass --revision <rev> --scope-compare dispatch` or `--result fail` against the recorded writer attempt (Decision N at 3× fail). Apply `backloop`, `upgrade`, `design-update-done --delta "…"`, or `stale --review --test` as returned. When the writer stops without a Verify result, reconcile and release its attempt before applying a backloop or another route.
 4. **Card finish + route:** run `card-ops.py finish <run_dir> --stage <id> [--status …] [--author-design … | --author-code …] [--clear-*-stale] [--sync-merged] --route --log "<terse line>"`. For parallel results, include the [stage and worker receipt](references/spawn-contract.md#parallel-recovery). Add `--prompt` only for an immediate handoff.
 5. **HITL:** only for low-confidence/complex questions or blockers — ask user, record reply/provenance, bump round (`finish --round-bump`), pause ([hitl.md](references/hitl.md)).
 6. **Reply:** send the [one-line status](#status-and-resume) based on the recorded outcome, then launch the next runnable stage.
