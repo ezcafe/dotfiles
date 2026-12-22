@@ -48,6 +48,50 @@ class CardOpsTests(unittest.TestCase):
         for name, result in results.items():
             (self.run_dir / name).write_text(f"**Result:** {result}\n", encoding="utf-8")
 
+    def test_workflow_identity_blocks_foreign_cards_and_recognizes_legacy_v4(self):
+        run = str(self.run_dir)
+        seed = ["seed", run, "--slug", "workflow-identity", "--mode", "simple"]
+        card = self.run_dir / "00-run.md"
+        self.run_cmd(seed)
+        current = card.read_text()
+        self.assertIn("- **Workflow:** my-dev-flow-v4\n", current)
+        legacy = current.replace("- **Workflow:** my-dev-flow-v4\n", "")
+        card.write_text(legacy)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "ideation")
+        for foreign in (
+            legacy.replace("- **Run endpoint:** local\n", ""),
+            current.replace("- **Workflow:** my-dev-flow-v4", "- **Workflow:** my-dev-flow-v3"),
+        ):
+            card.write_text(foreign)
+            self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop — wrong workflow")
+            for args in ([*seed, "--force"], ["finish", run, "--stage", "step-0"],
+                         ["prompt", run, "--next", "ideation"]):
+                with self.assertRaisesRegex(SystemExit, "Expected a my-dev-flow-v4 run card"):
+                    self.run_cmd(args)
+            self.assertEqual(card.read_text(), foreign)
+
+    def test_worker_family_preserves_all_authors_across_fallbacks(self):
+        run = str(self.run_dir)
+        self.run_cmd(["seed", run, "--slug", "families", "--mode", "simple"])
+        def family(stage, name):
+            return self.run_cmd(["worker-family", run, "--stage", stage, "--family", name])
+        with self.assertRaisesRegex(SystemExit, "no recorded Code author"):
+            family("test-lite", "GPT")
+        family("design-phase", "GPT")
+        family("build", "Gemini")
+        family("fix-review", "Claude")
+        family("fix-tests", "gemini")
+        with self.assertRaisesRegex(SystemExit, "recorded Design authors"):
+            family("db-design-review", "GPT")
+        for stage in ("lens-db", "code-review-phase", "smoke", "test-lite"):
+            for author in ("Gemini", "Claude"):
+                with self.subTest(stage=stage, author=author), self.assertRaisesRegex(SystemExit, "recorded Code authors"):
+                    family(stage, author)
+        family("design-verify-phase", "Gemini")
+        family("test-lite", "GPT")
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Author families"), "Design: GPT | Code: Gemini, Claude")
+
     def write_clean_review(self, run_dir):
         revision = card_ops.get_field(card_ops.read_lines(run_dir / "00-run.md"), "Last verify revision")
         (run_dir / "05-review-log.md").write_text(
@@ -186,7 +230,8 @@ class CardOpsTests(unittest.TestCase):
         self.run_cmd(["verify", run, "--result", "pass", "--revision", revision])
         self.run_cmd(["parallel", run, "--set", "lens-api,lens-db"])
         self.run_cmd(["parallel", run, "--worker", "lens-api=worker-api"])
-        self.run_cmd(["parallel", run, "--worker", "lens-db=worker-db"])
+        with self.assertRaisesRegex(SystemExit, "distinct worker ID"):
+            self.run_cmd(["parallel", run, "--worker", "lens-db=worker-api"])
         command = ["finish", run, "--stage", "lens-api", "--parallel-done"]
         with self.assertRaisesRegex(SystemExit, "completed pending stage"):
             self.run_cmd([*command, "lens-api,lens-db"])
@@ -199,6 +244,9 @@ class CardOpsTests(unittest.TestCase):
             self.run_cmd(receipt)
         lens.write_text(f"**Result:** clean\n**Reviewed revision:** {revision}\n")
         self.run_cmd(receipt)
+        with self.assertRaisesRegex(SystemExit, "distinct worker ID"):
+            self.run_cmd(["parallel", run, "--worker", "lens-db=worker-api"])
+        self.run_cmd(["parallel", run, "--worker", "lens-db=worker-db"])
         self.assertEqual(self.run_cmd(["parallel", run])["workers"], {"lens-db": "worker-db"})
 
     def test_delivery_carries_the_verified_commit_into_following_actions(self):

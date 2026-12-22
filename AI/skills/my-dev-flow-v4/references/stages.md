@@ -24,7 +24,7 @@ The local endpoint uses `finish-local` after current Verify, reviews and tests p
 
 ## Slug, cheap path, calibration
 
-**Slug:** `YYYYMMDD-feature-x` (UTC date + kebab) under `.my-docs/workflow/<slug>/`.
+**Slug:** `YYYYMMDD-feature-x` (UTC date + kebab) under `.my-docs/workflow/v4/<slug>/`.
 
 | Request | Mode | Profile |
 |---------|------|---------|

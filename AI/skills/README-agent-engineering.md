@@ -45,7 +45,7 @@ That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` witho
 | [clean-minimal-ui](clean-minimal-ui/SKILL.md) | Visual tokens and clean-minimal styling |
 | [web-design-guidelines](web-design-guidelines/SKILL.md) | UI guideline compliance audit |
 
-Resume existing v3 workflow cards with v3. Use the [separate v4 preview crew](../runner/my-dev-flow-v4.crew.toml) for a Runner pilot, or start v4 directly through the skill. The v3 crew remains the default. Keep the skill version with the run when handing it off between sessions.
+Resume existing v3 workflow cards with v3. Start v4 directly through the skill or use the [dedicated v4 Runner crew](../runner/my-dev-flow-v4.md). Keep the workflow version, worktree, and transport with the run when handing it off between sessions.
 
 ## Project overrides
 

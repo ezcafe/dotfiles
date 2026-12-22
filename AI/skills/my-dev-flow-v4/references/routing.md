@@ -1,6 +1,6 @@
 # Routing fallback (when `python3` is unavailable)
 
-Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate --compact`. Add `--prompt` for an immediate handoff. Use these tables (first match wins) only if `python3` cannot run. If the settlement fingerprint cannot be verified, keep Build and delivery blocked.
+Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/v4/<slug> --validate --compact`. Add `--prompt` for an immediate handoff. Use these tables (first match wins) only if `python3` cannot run. If the settlement fingerprint cannot be verified, keep Build and delivery blocked.
 
 ## Phase selector
 

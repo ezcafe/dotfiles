@@ -2,7 +2,7 @@
 
 ## Modes
 
-- **Workflow (`02b-grill.md`):** persists codebase facts, design tree, frontier rounds, and `Material decisions` in `.my-docs/workflow/<slug>/02b-grill.md`.
+- **Workflow (`02b-grill.md`):** persists codebase facts, design tree, frontier rounds, and `Material decisions` in `.my-docs/workflow/v4/<slug>/02b-grill.md`.
 - **Standalone (`grill` / `grill-me` with no run folder):** runs the same interview in chat without workflow files; ends with a concise settled-tree summary.
 
 ## HITL channel (Workflow mode)

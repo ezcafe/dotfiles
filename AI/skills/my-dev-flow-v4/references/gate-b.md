@@ -32,11 +32,11 @@ Async-notify: allowed on the same eligible routes as Auto when the user requests
 
 ## Parent execution (`gate-b`)
 
-Run `python3 -B {skill}/scripts/card-ops.py gate-b .my-docs/workflow/<slug> --tier auto|blocking|async`:
+Run `python3 -B {skill}/scripts/card-ops.py gate-b .my-docs/workflow/v4/<slug> --tier auto|blocking|async`:
 - **Blocking:** prepare with `--request "<exact question>"`, then send that question once. On an unqualified affirmative reply such as `yes`, use `--request-id <id> --quote "<verbatim reply>"`. The helper ties the request and consent to the reviewed artifacts and settle generation. If the router shows a pending request on resume, use the recorded question and check for a reply before asking again. A prior explicit instruction that already approves the exact design can be recorded with `--quote` (≥12 characters).
 - **Auto / Async:** stamps `gate-b auto — gen:<N>` (or `Build armed: yes — gen:<N>` after digest pause + arm) + `Gate B settled after backloop: yes` if backloop active.
 
-Never clear `design-backloop` until `Gate B settled after backloop: yes`, then run `card-ops.py backloop-clear .my-docs/workflow/<slug>` same turn.
+Never clear `design-backloop` until `Gate B settled after backloop: yes`, then run `card-ops.py backloop-clear .my-docs/workflow/v4/<slug>` same turn.
 
 ## Build fail-closed check
 

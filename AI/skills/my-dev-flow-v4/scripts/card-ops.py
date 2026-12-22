@@ -30,6 +30,7 @@ from _card_lib import (
     GATE_C_TARGET_FIELDS,
     ISOLATED_DESIGN_REVIEWS,
     WRITER_STAGES,
+    WORKFLOW_ID,
     append_run_log,
     build_prompt_payload,
     card_json_object,
@@ -53,12 +54,14 @@ from _card_lib import (
     review_result,
     run_endpoint,
     set_field,
+    skill_for,
     split_provenance_entries,
     split_tokens_preserve_case,
     valid_delivery_target,
     write_lines,
     write_text_atomic,
     writer_attempt,
+    workflow_mismatch,
 )
 
 
@@ -228,8 +231,10 @@ def cmd_seed(args: argparse.Namespace) -> dict:
     run_dir: pathlib.Path = args.run_dir
     run_dir.mkdir(parents=True, exist_ok=True)
     card_path = run_dir / "00-run.md"
-    if card_path.exists() and not args.force:
-        raise SystemExit(f"{card_path} already exists (pass --force to overwrite)")
+    if card_path.exists():
+        load_card(run_dir)
+        if not args.force:
+            raise SystemExit(f"{card_path} already exists (pass --force to overwrite)")
 
     has_parts = [p.strip().lower() for p in args.has.split(",")]
     if len(has_parts) != 4 or any(p not in {"yes", "no", "unknown"} for p in has_parts):
@@ -252,6 +257,7 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         "# Run card",
         "",
         "## Core",
+        f"- **Workflow:** {WORKFLOW_ID}",
         f"- **Slug:** {slug}",
         f"- **Mode:** {args.mode}",
         f"- **Review profile:** {profile}",
@@ -297,7 +303,11 @@ def load_card(run_dir: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
     card = run_dir / "00-run.md"
     if not card.is_file():
         raise SystemExit(f"Missing {card}")
-    return card, read_lines(card)
+    lines = read_lines(card)
+    fields, _ = parse_card("\n".join(lines))
+    if mismatch := workflow_mismatch(fields):
+        raise SystemExit(mismatch)
+    return card, lines
 
 
 def cmd_finish_local(args: argparse.Namespace) -> dict:
@@ -872,8 +882,7 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
 
 def update_parallel(lines: list[str], pending: list[str], workers: dict[str, str]) -> list[str]:
     lines = set_field(lines, "Pending parallel", join_csv_tokens(pending), section="## Runtime")
-    workers = {stage: workers[stage] for stage in pending if stage in workers}
-    lines = set_field(lines, "Parallel workers", json.dumps(workers), section="## Runtime")
+    lines = set_field(lines, "Parallel workers", json.dumps(workers if pending else {}), section="## Runtime")
     if not pending:
         lines = set_field(lines, "Parallel review inputs", "none", section="## Runtime")
     return lines
@@ -928,7 +937,10 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
         stage, separator, worker = args.worker.partition("=")
         if not separator or stage not in cur or stage in workers:
             raise SystemExit("--worker requires an unbound pending STAGE=ID")
-        workers[stage] = require_single_line(worker, "--worker ID")
+        worker = require_single_line(worker, "--worker ID")
+        if worker in workers.values():
+            raise SystemExit("Each stage in a parallel batch requires a distinct worker ID")
+        workers[stage] = worker
         nxt = cur
     elif args.retry:
         stage = args.retry
@@ -944,9 +956,11 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
         else:
             set_section_result(args.run_dir / "05-review-log.md", "Merged", "pending")
         nxt = [item for item in cur if item != stage]
+        workers.pop(stage, None)
         lines = append_run_log(lines, f"Parallel retry · {stage} · {evidence}")
     else:
-        return {"ok": True, "action": "parallel", "pending_parallel": cur, "workers": workers,
+        pending_workers = {stage: workers[stage] for stage in cur if stage in workers}
+        return {"ok": True, "action": "parallel", "pending_parallel": cur, "workers": pending_workers,
                 "review_inputs": get_field(lines, "Parallel review inputs") or "none"}
     lines = update_parallel(lines, nxt, workers)
     write_lines(card, lines)
@@ -1387,21 +1401,54 @@ def sync_merged_from_lenses(run_dir: pathlib.Path, lines: list[str]) -> str | No
     return None
 
 
+def author_families(lines: list[str], category: str) -> list[str]:
+    stored = get_field(lines, "Author families") or ""
+    match = re.search(rf"(?:^|\|)\s*{category}:\s*([^|]+)", stored, re.I)
+    return [family for family in parse_csv_tokens(match[1] if match else "") if family.casefold() != "unknown"]
+
+
+def model_family(value: str, label: str) -> str:
+    family = require_single_line(value, label)
+    if "|" in family or "," in family:
+        raise SystemExit(f"{label} must not contain '|' or ','")
+    if family.casefold() in {"none", "unknown", "n/a", "-"}:
+        raise SystemExit(f"{label} requires a known model family")
+    return family
+
+
 def update_author_families(lines: list[str], design_fam: str | None, code_fam: str | None) -> list[str]:
-    if design_fam is not None:
-        design_fam = require_single_line(design_fam, "--author-design")
-        if "|" in design_fam:
-            raise SystemExit("--author-design must not contain '|'")
-    if code_fam is not None:
-        code_fam = require_single_line(code_fam, "--author-code")
-        if "|" in code_fam:
-            raise SystemExit("--author-code must not contain '|'")
-    cur = get_field(lines, "Author families") or "Design: none | Code: none"
-    m_d = re.search(r"Design:\s*([^|]+)", cur, re.I)
-    m_c = re.search(r"Code:\s*(.+)$", cur, re.I)
-    d_val = (design_fam or (m_d.group(1).strip() if m_d else "none")).strip()
-    c_val = (code_fam or (m_c.group(1).strip() if m_c else "none")).strip()
-    return set_field(lines, "Author families", f"Design: {d_val} | Code: {c_val}", section="## Runtime")
+    recorded = []
+    for category, family, label in (("Design", design_fam, "--author-design"), ("Code", code_fam, "--author-code")):
+        families = author_families(lines, category)
+        if family is not None:
+            family = model_family(family, label)
+            if family.casefold() not in {known.casefold() for known in families}:
+                families.append(family)
+        recorded.append(f"{category}: {', '.join(families) or 'none'}")
+    return set_field(lines, "Author families", " | ".join(recorded), section="## Runtime")
+
+
+def cmd_worker_family(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    stage = args.stage
+    if not is_valid_stage(stage):
+        raise SystemExit(f"Unknown --stage '{stage}'")
+    family = model_family(args.family, "--family")
+    skill = skill_for(stage)
+    if skill == "my-dev-flow-v4-design" or stage in WRITER_STAGES:
+        design = skill == "my-dev-flow-v4-design"
+        lines = update_author_families(lines, family if design else None, None if design else family)
+        write_lines(card, lines)
+    elif stage in DESIGN_REVIEW_OUTPUTS or skill in {"my-dev-flow-v4-review", "my-dev-flow-v4-test"}:
+        category = "Design" if stage in DESIGN_REVIEW_OUTPUTS else "Code"
+        existing = author_families(lines, category)
+        if not existing:
+            raise SystemExit(f"Review independence cannot be verified: no recorded {category} author family")
+        if family.casefold() in {known.casefold() for known in existing}:
+            raise SystemExit(f"Review independence requires a family outside the recorded {category} authors: {', '.join(existing)}")
+    elif stage != "merge":
+        raise SystemExit(f"No worker model-family policy for stage {stage}")
+    return {"ok": True, "action": "worker-family", "stage": stage, "family": family}
 
 
 def cmd_finish(args: argparse.Namespace) -> dict:
@@ -1441,6 +1488,8 @@ def cmd_finish(args: argparse.Namespace) -> dict:
         supplied = [item.partition("=") for item in args.parallel_worker]
         receipts = {name: worker for name, sep, worker in supplied if sep and worker}
         assigned = {item: workers.get(item) for item in done}
+        if len(set(workers.values())) != len(workers):
+            raise SystemExit("Each stage in a parallel batch requires a distinct worker ID")
         if len(supplied) != len(expected) or set(receipts) != expected or receipts != assigned:
             raise SystemExit("Parallel completion requires matching --parallel-worker STAGE=ID for each completed stage")
         if review_stages and (recorded_inputs == "none" or recorded_inputs != args.review_inputs):
@@ -1746,6 +1795,12 @@ def build_parser() -> argparse.ArgumentParser:
     writer_action.add_argument("--retry", help="Release ATTEMPT after confirming it stopped or never launched")
     writer.add_argument("--evidence", help="Observed worker recovery evidence")
     writer.set_defaults(func=cmd_writer)
+
+    family = sub.add_parser("worker-family", help="Record an author family or check reviewer independence")
+    family.add_argument("run_dir", type=pathlib.Path)
+    family.add_argument("--stage", required=True)
+    family.add_argument("--family", required=True, help="Verified model family from launcher metadata")
+    family.set_defaults(func=cmd_worker_family)
 
     lp = sub.add_parser("lens-plan", help="Set Lens plan (auto from Has flags or explicit)")
     lp.add_argument("run_dir", type=pathlib.Path)

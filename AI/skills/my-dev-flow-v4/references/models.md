@@ -21,7 +21,7 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 ## Resolve and launch
 
 1. At discovery, read the active spawn tool schema, subagent allowlist, and agent definitions (allowlists/overrides beat chat picker). Confirm required read/edit/test tools for the planned roles.
-2. Plan independent author/reviewer pairs before authoring; exclude `Author families` on `00-run.md` when launching reviewers. Log every launch's role, ID/selector, and family in `00-run.md` (`Author families` + `## Run log`).
+2. Plan independent author/reviewer pairs before authoring. After verifying the launch metadata and before releasing the assignment, run `card-ops.py worker-family <run_dir> --stage <id> --family <family>`. Author stages append to the applicable family list in `00-run.md`. Design reviewers exclude every recorded Design author family. Code review, lenses, Smoke, and Test exclude every recorded Code author family. Run the check again before accepting a result if the runtime reports a substitution. If an older run lacks a recorded author family, recover it from its launch evidence or surface Decision N.
 3. Filter by tier, family, and tools; apply most specific user override (`stage` → `tier` → `run`) or surface conflict via Decision N.
 4. On launch rejection/quota error: refresh availability and retry same-tier candidate preserving family independence (never count unconfirmed substitutions as independent); if none exist, Decision N / hard-stop.
 
@@ -35,7 +35,7 @@ Select Strong/`high` when supported; if session model is fixed, report actual mo
 | **Claude Code** | `Agent` (or `Task`) with allowed alias or custom agent ID (`/tasks`) |
 | **Other** | Active runtime's isolated subagent tool and existing permissions |
 
-**Optional `dotfiles` picker:** `python3 AI/runner/choose-model.py --discover` emits the local Codex and Antigravity catalog as JSON. Keep it for the active run and pass it to `python3 AI/runner/choose-model.py <role> --inventory <file>` (or `--inventory -` for stdin). Apply the active launch allowlist and `--author-family` for reviewers. For other runtimes, or if the picker is absent, use the active runtime's catalog.
+The active launcher owns its model catalog, role definitions, and effective launch metadata. Treat configured selectors as candidates until the runtime confirms the model and effort. Normalize aliases to their actual family before recording or checking it.
 
 ## Startup line
 

@@ -4,7 +4,7 @@ Use the [shared scope and findings rules](../review.md) after prerequisites. Rea
 
 **When:** After `quality` (or `code-review-phase`) is `clean` and `Lens plan` ≠ `none`. Parent launches only lenses in `Lens plan` as isolated `lens-*` subagents (parallel when 2+). Populate all [required lenses](../../my-dev-flow-v4/references/lenses.md) via `finalize-lens-plan` before Smoke and Adv/Code review.
 
-**Write isolation:** Every lens writes **only** `.my-docs/workflow/<slug>/05-lens-<id>.md` using [assets/05-lens.md](../../my-dev-flow-v4/assets/05-lens.md) (never edit code, `05-review-log.md`, or other lens files). Mark `Result: needs fix` if any Critical/Major finding is open, else `clean` ([results.md](../../my-dev-flow-v4/references/results.md)). When `Has UI: yes`, also check UI craft (a11y, hierarchy, copy, typography, color, polish).
+**Write isolation:** Each lens runs in its own session and writes only `<run_dir>/05-lens-<id>.md` using [assets/05-lens.md](../../my-dev-flow-v4/assets/05-lens.md). Mark `Result: needs fix` if any Critical/Major finding is open, else `clean` ([results.md](../../my-dev-flow-v4/references/results.md)). When `Has UI: yes`, also check UI craft (a11y, hierarchy, copy, typography, color, polish).
 
 Start with [shared check evidence](../../my-dev-flow-v4/references/verify.md#shared-check-evidence) in `06-test-log.md`. Under `Evidence used`, cite the check ID and execution reference and explain what it establishes for this lens. If required evidence is stale or leaves a specific question open, return the check ID, missing observation, and reason to the parent, and leave the lens pending. In parallel review, workers should use the shared record or request a check from the parent.
 

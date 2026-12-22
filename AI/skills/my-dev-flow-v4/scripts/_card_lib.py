@@ -13,6 +13,8 @@ import stat
 import tempfile
 from typing import Any, Iterable
 
+WORKFLOW_ID = "my-dev-flow-v4"
+
 SKILL_MAP: dict[str, str] = {
     "ideation": "my-dev-flow-v4-design",
     "gate-a": "my-dev-flow-v4-design",
@@ -128,6 +130,14 @@ def card_json_object(fields: dict[str, str], key: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"Invalid {key}")
     return value
+
+
+def workflow_mismatch(fields: dict[str, str]) -> str | None:
+    workflow = fields.get("workflow")
+    # Published v4 cards before the marker already recorded Run endpoint.
+    if workflow == WORKFLOW_ID or (workflow is None and "run endpoint" in fields):
+        return None
+    return f"Expected a {WORKFLOW_ID} run card; found {workflow or 'an unversioned card without a v4 endpoint'}"
 
 
 def writer_attempt(fields: dict[str, str]) -> dict:
@@ -526,6 +536,9 @@ def build_prompt_payload(
     if not card.is_file():
         raise SystemExit(f"Missing {card}")
     lines = read_lines(card)
+    fields, _ = parse_card("\n".join(lines))
+    if mismatch := workflow_mismatch(fields):
+        raise SystemExit(mismatch)
     skill, opens = resolve_stage_target(nxt)
     snap: dict[str, str] = {
         "slug": get_field(lines, "Slug") or "",

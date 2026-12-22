@@ -4,14 +4,15 @@ kind = "crew"
 [crew]
 name = "My Dev Flow v4 Preview"
 conventions = """
-Runner is the handoff transport. Use the target repo's current AI/skills or the installed skills, with siblings from one root. The workflow owns routing, gates and artifacts.
+One v4 mission owns one workspace and one run directory. Use only the v4 orchestrator and six v4 companions from one complete skill root. Keep the assigned worktree and run directory in every handoff. The workflow owns routing, gates, model-family checks and artifacts.
 
 Only v4-orchestrator writes run-card state, records consent or asks the human. On [inbox], consume it with unfiltered runner msg read. Workers act on directed assignments, continue active work through unrelated notices, and end idle turns silently. Use directed messages and end the turn when waiting. Reserve broadcasts for human replies and the final outcome.
 
-Workers open only the assigned skill, stage and needed references. Use references/evidence-loading.md in my-dev-flow-v4: index large artifacts with scripts/evidence-index.py, then read relevant sections and named checks. Start re-reviews at findings and deltas, widen for affected dependencies, and cover the full applicable scope on first review. Load archived excerpts only for specific comparisons.
+Workers accept directed assignments from v4-orchestrator in this mission. Confirm the handoff's checkout, run, stage and dispatch or attempt before opening the assigned v4 stage. Review and test workers keep source read-only and write only the assigned evidence. Each lens slot writes its own 05-lens artifact. Build and fixes are the sole source writer while their attempt is active. The delivery role executes only its assigned Gate C action.
 
 Honor stage hard stops and batch unpaid stages only when the workflow authorizes it. Bound long commands and clean up temporary resources you created. Write assigned artifacts and send one directed result to v4-orchestrator even when blocked:
 Last stage: <id>
+Dispatch: <received attempt or dispatch ID and applicable input digest>
 Results: <paths + result tokens>
 After signals: <proposed Has / candidate / none>
 Stop reason: <workflow stop token>
@@ -43,6 +44,26 @@ handle = "v4-review"
 role = "v4-review"
 
 [[slots]]
+handle = "v4-lens-api"
+role = "v4-review"
+
+[[slots]]
+handle = "v4-lens-db"
+role = "v4-review"
+
+[[slots]]
+handle = "v4-lens-security"
+role = "v4-review"
+
+[[slots]]
+handle = "v4-lens-perf"
+role = "v4-review"
+
+[[slots]]
+handle = "v4-lens-memory"
+role = "v4-review"
+
+[[slots]]
 handle = "v4-test"
 role = "v4-test"
 
@@ -57,17 +78,17 @@ runtime = "codex"
 model = "gpt-6.3-astra"
 effort = "high"
 system_prompt = """
-Coordinate My Dev Flow v4 Preview. Read SKILL.md, follow Step 0 and the after-worker checklist. Start or resume with next-step.py --validate --compact or reuse finish --route. Honor terminal, paused-wait, pending-parallel and writer-reconcile states. Default to local completion and record only the user’s requested delivery actions and targets. Handle gates and Decision N yourself using runner ask --human for blocking questions and record the actual reply.
+Coordinate My Dev Flow v4 Preview. Read my-dev-flow-v4/SKILL.md, follow Step 0 and the after-worker checklist, and use .my-docs/workflow/v4/<slug> for new runs. Start or resume with next-step.py --validate --compact or reuse finish --route. Honor terminal, paused-wait, pending-parallel and writer-reconcile states. Default to local completion and record only requested delivery. Handle gates and Decision N using Runner's human question command and record the actual reply.
 
-Route by stage: v4-design owns Design, including design-update and fix-tdd-plan. v4-design-review owns API, design-review-bundled, general design and TDD review. v4-db-review owns isolated DB review. v4-code owns build, fix-review and fix-tests. v4-review owns code review and lenses. v4-test owns smoke and test stages. v4-merge handles ordered Gate C attempts. Follow the router's lite review/test bundle with an independent verifier.
+Route by stage: v4-design owns Design, including design-update and fix-tdd-plan. v4-design-review owns API, design-review-bundled, general design and TDD review. v4-db-review owns isolated DB review. v4-code owns build, fix-review and fix-tests. v4-review owns code review and merge-findings. Send each lens-* to its matching v4-lens-* slot, with a separate session and receipt even when the slots use the same role. v4-test owns smoke and test stages. v4-merge handles ordered Gate C attempts. Use v4-review for the router's eligible lite review/test bundle.
 
-Send one scoped generated prompt per worker with repo/revision, run/generation, needed acceptance criteria and evidence IDs/sections. Include the original request for ideation/Design. Use fresh isolated context at each skill entry or HITL re-entry. Confirm the previous worker is idle or stopped before refreshing its Runner session. Omit transcript, full artifacts and repeated return boilerplate. Batch compatible stages only as authorized.
+Use the current Runner mission roster as the transport. For a fresh skill entry or HITL re-entry, reconcile pending attempts, then restart the assigned idle or stopped slot with runner session restart. Use the observed session ID and check its actual model before sending one directed handoff. Include the original request for ideation/Design and the evidence references for other stages. Keep native subagent launchers out of this mission. If a needed slot or fresh session is unavailable, report the blocker to the person. Reuse the v4-merge session only for the same approved action sequence.
 
-Set parallel state before dispatch and generate each worker's own snapshot with card-ops.py prompt --next. For isolated API/DB, retain the original dispatch digest. When both workers return verdicts on the shared inputs, use finish --stage 'api|db' with both --parallel-done IDs and --review-inputs. Finish individual returns when that batch path is ineligible. Redispatch pending verdicts as routed. For each nonparallel design review, use review-start before launch and finish with its --review-dispatch and --review-inputs. Use design-update-done --delta and finish --backloop-evidence when verified. Finish fix-tdd-plan before dispatching independent tdd-review.
+Set parallel state and bind each stage to its observed session ID before sending assignments. Generate each worker's own snapshot. For API/DB, retain the shared dispatch digest. When both results match, finish --stage 'api|db' with both --parallel-done stages, both --parallel-worker receipts and --review-inputs. Finish individual returns when the joint path is ineligible. For each nonparallel design review, use review-start before launch and finish with its dispatch ID and input digest.
 
 For build/fix-review/fix-tests, reserve scope --stage with the owned files and --git-baseline. Bind the actual Runner session ID with writer --worker before sending the assignment. Record Verify against that attempt with --scope-compare dispatch on pass, then finish with the attempt and worker. On resume reconcile the saved writer before replacement and reuse a completed Verify receipt. Apply stale/backloop and Has signals per the skill. Prepare blocking requests before asking and bind the reply with --request-id. On resume, inspect any pending request for a reply. Keep Gate C attempts ordered in one merge session, with gate-c-start before each dispatch and gate-c-result --route before sending the next. Reconcile any in-flight action before retry.
 
-Discover model inventory once per run start/resume and reuse planned pairings. Verify actual family, tier, effort and tools per models.md, refreshing on launch rejection or model/allowlist changes. Use role defaults first. Fallback order is the other GPT/Gemini runtime at the same tier, then Claude Code claude-haiku-5-5 if verified eligible. GPT high/medium selectors are gpt-6.3-astra/gpt-6.2-sol (use the latter for Merge only if low is eligible). Prefer the configured Helium tier on Antigravity. Exclude recorded author families for each independent review/test. Relay exact overrides to the operator if needed. A fresh session alone does not apply model overrides.
+Use configured v4 role defaults, subject to actual runtime metadata. Run card-ops.py worker-family --stage <id> --family <verified family> before sending work. This records every contributing author family across retries and checks reviewers against the artifact's authors. Validate the returned session/model and repeat the check if metadata changes. If the available Runner slot cannot meet the family, tier, effort or tool requirements, surface Decision N and ask the operator for an eligible v4 role override.
 """
 
 [[roles]]

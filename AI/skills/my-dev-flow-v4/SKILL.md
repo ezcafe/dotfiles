@@ -12,7 +12,7 @@ metadata:
 
 # my-dev-flow-v4
 
-Use Git and a runtime with isolated workers for orchestrated stages. The bundled helpers use Python 3 and POSIX file locking.
+Use Git and a runtime with isolated workers for orchestrated stages. The bundled helpers use Python 3 and POSIX file locking. The skill and its six companions own the workflow and can run directly with a supported launcher. Choose one transport for the run and keep all dispatch, recovery, and consent on that transport.
 
 ## Triggers
 
@@ -47,19 +47,19 @@ Follow [Context graph](references/context-graph.md) for the first-use provider c
 
 ### Skills path check
 
-1. Resolve `{skill}` (`AI/skills/my-dev-flow-v4` or installed path) and the six v4 siblings from the same root. Prefer the current checkout's source when present.
+1. Resolve `{skill}` (`AI/skills/my-dev-flow-v4` or installed path) and the six v4 siblings from one complete root. Prefer the current checkout when it has all seven. Use the same checkout, skill root, and run directory throughout the run.
 
 ### Classify and seed
 
 1. Output orchestrator startup line ([models.md](references/models.md#orchestrator-startup)).
 2. Infer `Mode`, `Review profile` ([stages.md](references/stages.md)), and `Has UI / API / DB / auth/PII/schema` (`yes` | `no` | `unknown`).
-3. Create `.my-docs/workflow/<slug>/` and seed **only** `00-run.md` via `card-ops.py seed`. Default to local completion. For a Git delivery request, seed with `--endpoint delivery` and the [recorded actions, targets, and quote](references/gate-c.md#delivery-intent).
+3. Create `.my-docs/workflow/v4/<slug>/` and seed **only** `00-run.md` via `card-ops.py seed`. The card records its workflow ID. Default to local completion. For a Git delivery request, seed with `--endpoint delivery` and the [recorded actions, targets, and quote](references/gate-c.md#delivery-intent).
 4. Pass `--ideation-confirmed "<excerpt ≥12 chars>"` when goal, scope, and acceptance criteria are unambiguous.
 5. Use `lite` for simple behavior changes. Reserve `skip-review` for eligible trivial work or explicit requests, with all four `Has=no`. Upgrade `skip-review` to `lite` if a non-auth `Has` flips to yes.
 
 ### Mid-run Upgrade
 
-Run `card-ops.py upgrade .my-docs/workflow/<slug> [--profile lite|full]` (manual: [routing.md](references/routing.md#manual-mid-run-upgrade-if-card-opspy-upgrade-unavailable)). Block `build`, design reviews, and `design-update` until Mode-full `design` writes `03-design.md` `Result: done`.
+Run `card-ops.py upgrade .my-docs/workflow/v4/<slug> [--profile lite|full]` (manual: [routing.md](references/routing.md#manual-mid-run-upgrade-if-card-opspy-upgrade-unavailable)). Block `build`, design reviews, and `design-update` until Mode-full `design` writes `03-design.md` `Result: done`.
 
 ### Build and Fix scope handoff
 
@@ -67,7 +67,7 @@ Reserve `build`, `fix-review`, and `fix-tests` with `card-ops.py scope <run_dir>
 
 ### Resume and abort
 
-Resume a v3 card with v3. For a v4 run, start with the compact route below. Read card fields or recent log entries only as needed. Reconcile [interrupted parallel work](references/spawn-contract.md#parallel-recovery) when pending items survive a restart. Stop on `done`, `stopped`, or **paused-wait** unless a new user instruction changes the endpoint. Record new Git delivery scope with [`request-delivery`](references/gate-c.md#delivery-intent) and re-route. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](references/inline-build-recovery.md).
+Resume with the card's own workflow version and original directory. Earlier v4 cards with `Run endpoint` remain resumable in place. Start with the compact route below. Read card fields or recent log entries only as needed. Reconcile [interrupted parallel work](references/spawn-contract.md#parallel-recovery) when pending items survive a restart. Stop on `done`, `stopped`, or **paused-wait** unless a new user instruction changes the endpoint. Record new Git delivery scope with [`request-delivery`](references/gate-c.md#delivery-intent) and re-route. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](references/inline-build-recovery.md).
 
 ### Status and resume
 
@@ -79,7 +79,7 @@ Update the card and the relevant artifact as each stage settles, before reportin
 
 ## Turn loop
 
-1. Run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate --compact` or reuse `finish --route` output ([fallback](references/routing.md)). With source search and no pre-dispatch work, add `--prompt` to either command to return the handoff with the route.
+1. Run `python3 -B {skill}/scripts/next-step.py <run_dir> --validate --compact` or reuse `finish --route` output ([fallback](references/routing.md)). With source search and no pre-dispatch work, add `--prompt` to either command to return the handoff with the route.
 2. After checking for stops, load the [saved provider preference](references/context-graph.md#first-use-and-saved-preference) once before the first runnable stage in this session. This applies to new, resumed, and solo runs.
 3. Open only what the **parent** needs: [spawn-contract.md](references/spawn-contract.md) + [models.md](references/models.md) for subflows; [gate-b.md](references/gate-b.md), [gate-c.md](references/gate-c.md), [verify.md](references/verify.md), or [lenses.md](references/lenses.md) for parent-inline routes.
 4. For `finish-local`, run `card-ops.py finish-local <run_dir>` and report the verified local result. If the worktree changed, inspect the delta and renew affected Verify, review and test evidence before finishing.

@@ -2,6 +2,7 @@
 
 ## Core
 
+- **Workflow:** my-dev-flow-v4
 - **Slug:** 
 - **Mode:** simple | full
 - **Review profile:** full | lite | skip-review

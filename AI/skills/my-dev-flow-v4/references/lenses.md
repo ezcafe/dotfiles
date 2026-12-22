@@ -16,7 +16,7 @@ Requires all 3: (1) ≤1 field/column/validator/docs-only contract note, (2) no 
 
 ## Has flip (`no` or `unknown` → `yes`)
 
-Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/<slug> [--ui yes] [--api yes] [--db yes] [--auth yes]` (same turn):
+Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/v4/<slug> [--ui yes] [--api yes] [--db yes] [--auth yes]` (same turn):
 1. If `Review profile: skip-review` → drop to `lite`.
 2. If `API`, `DB`, or `auth` flipped to `yes` (non-tiny) → Gate B = blocking (UI-only flip keeps auto if `API`/`DB`=`no`/tiny and `auth=no`).
 3. Increment `Gate B settle gen` (+1); clear `Gate B approved`, `Build armed`, `gate-b auto`; reset `Verify attempts: 0`.
@@ -25,7 +25,7 @@ Run `python3 -B {skill}/scripts/card-ops.py has-flip .my-docs/workflow/<slug> [-
 
 ## Lens plan & `finalize-lens-plan`
 
-Default `none`. Parent runs `python3 -B {skill}/scripts/card-ops.py lens-plan .my-docs/workflow/<slug> --auto` (plus `--add perf,memory` if needed) **before Smoke and before Adv/Code review**:
+Default `none`. Parent runs `python3 -B {skill}/scripts/card-ops.py lens-plan .my-docs/workflow/v4/<slug> --auto` (plus `--add perf,memory` if needed) **before Smoke and before Adv/Code review**:
 - `api` / `db`: when `Has API` / `Has DB` ∈ {`yes`, `unknown`} (unless `tiny-contract-tweak`).
 - `security`: when `Has auth/PII/schema` ∈ {`yes`, `unknown`} or the parent recorded `operational-security`.
 - `perf`: when the parent recorded `performance-check`. The existing optional `perf` and `memory` lenses can still be selected when appropriate.

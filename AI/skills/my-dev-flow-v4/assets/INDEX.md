@@ -1,6 +1,6 @@
 # Artifacts
 
-Step 0 seeds **only** [00-run.md](00-run.md) into `.my-docs/workflow/<slug>/`. Create other files only when the owning stage writes (never pre-seed `pending` stubs).
+Step 0 seeds **only** [00-run.md](00-run.md) into `.my-docs/workflow/v4/<slug>/`. Create other files only when the owning stage writes (never pre-seed `pending` stubs).
 
 | File | Role | Owner |
 |------|------|-------|

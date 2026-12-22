@@ -1,6 +1,6 @@
 # Spawn contract (parent → isolated subagent)
 
-Read once with [models.md](models.md) at run start or resume. Spawn a **fresh** isolated subagent (`Task` / `invoke_subagent` / `spawn_agent` / `Agent`) on every skill entry or HITL re-entry. Run in current environment unless user requests cloud or best-of-N.
+Read once with [models.md](models.md) at run start or resume. Use a **fresh** isolated session on every skill entry or HITL re-entry. A direct run can launch with `Task`, `invoke_subagent`, `spawn_agent`, or `Agent`. A crew transport dispatches through its assigned fresh session in the current mission. Use the active transport for the entire run.
 
 Disable conversation forking where the launcher supports it (Codex `fork_turns: "none"`). Pass the generated handoff, workspace and skill root if needed, and the minimum relevant evidence references. Follow [Workflow evidence](evidence-loading.md) for large artifacts and re-reviews.
 
@@ -9,11 +9,11 @@ Disable conversation forking where the launcher supports it (Codex `fork_turns: 
 - **Parent:** Step 0, [SKILL.md — Turn loop](../SKILL.md#turn-loop), parent-inline routes, model selection, parent-only writes, and user HITL. Never runs skill-mapped stages inline unless user chooses inline recovery via Decision N.
 - **Subagent:** unpaid stages inside the assigned skill or explicit router bundle ([routing.md — Stage map](routing.md#stage-map)), artifact writes, and a structured return. Never opens `my-dev-flow-v4/SKILL.md`, asks user directly, or writes parent-only fields.
 
-For parallel batches (`api|db`, 2+ `lens-*`), set `parallel --set <stages>` before dispatch. Supply `--review-inputs <digest>` for API/DB. A lens batch records the current Verify revision. Label workers with the run slug and stage so a recovering parent can find them. Record each launch with `parallel --worker <stage>=<worker-id>` as soon as its ID is available. On return supply `finish --stage <stage> --parallel-done <stage> --parallel-worker <stage>=<worker-id>`, using the joint API/DB finish below when eligible.
+For parallel batches (`api|db`, 2+ `lens-*`), set `parallel --set <stages>` before dispatch. Assign a distinct session to each stage. Supply `--review-inputs <digest>` for API/DB. A lens batch records the current Verify revision. Label workers with the run slug and stage so a recovering parent can find them. Bind each launch with `parallel --worker <stage>=<worker-id>` before sending the assignment. On return supply `finish --stage <stage> --parallel-done <stage> --parallel-worker <stage>=<worker-id>`, using the joint API/DB finish below when eligible.
 
 ## Parallel recovery
 
-On resume with pending parallel work, run `card-ops.py parallel <run_dir>` to read the saved worker IDs and shared review-input digest. Reconcile each stage with the runtime by ID or by the run slug and stage if a launch was interrupted before the ID was saved.
+On resume with pending parallel work, run `card-ops.py parallel <run_dir>` to read the saved worker IDs and shared review-input digest. Reconcile only pending stages with the runtime by ID or by the run slug and stage if a launch was interrupted before the ID was saved. Completed worker IDs remain reserved until the batch closes.
 
 - Wait for live workers. Leave unresolved stages pending while their worker status is uncertain.
 - For completed workers, confirm the artifact and receipt match the assigned stage and current inputs. If the worker ID was missing, bind the recovered ID with `parallel --worker` before recording its receipt. For isolated API/DB reviews, also supply the dispatch digest using `--review-inputs`. For a lens without a trustworthy receipt or matching revision, treat it as unfinished.
@@ -21,7 +21,7 @@ On resume with pending parallel work, run `card-ops.py parallel <run_dir>` to re
 
 ## Pre-launch
 
-1. Resolve model/effort using the run-local inventory and pairing in [models.md](models.md) (exclude `Author families` for reviewers).
+1. Resolve model/effort using the run-local inventory and check the actual family against [models.md](models.md) before releasing an assignment.
 2. For `build`, `fix-review`, `fix-tests`: reserve the attempt with `scope --stage <id> --owned "…" --git-baseline` before generating the handoff. Label the worker with the run slug, stage, and attempt, then bind its runtime ID with `writer --worker <attempt>=<worker-id>`. Pass the attempt to the worker. On return use `verify --writer-attempt <id>` with `--scope-compare dispatch` for a pass, then `finish --writer-attempt <id> --writer-worker <worker-id> --route`.
 3. For isolated API/DB review, run `review-inputs` once per batch. If both workers return verdicts using that digest, use `finish --stage 'api|db' --parallel-done api-contract-review,db-design-review --review-inputs <digest> --parallel-worker api-contract-review=<id> --parallel-worker db-design-review=<id> --route`. This validates both receipts against one fresh snapshot. If a worker stopped without a verdict, reconcile it with `parallel --retry`. Resolve the blocker before relaunch. A changed digest makes completed verdicts for those inputs pending again.
 4. When a stage needs dependency tracing and a graph provider is active, follow the [graph lifecycle checkpoints](context-graph.md#graph-lifecycle), including after reverts, restorations, and unused-code cleanup. Prepare or refresh at most once per worktree state before a batch. Pass the provider, graph location, scope, freshness, and any applicable query guidance after preparation. Reviewers choose their own queries and verify against current sources. Use scoped source search when there is no prepared graph.

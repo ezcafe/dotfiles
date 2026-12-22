@@ -49,6 +49,7 @@ from _card_lib import (
     parse_tokens,
     skill_for,
     writer_attempt,
+    workflow_mismatch,
 )
 
 
@@ -328,6 +329,11 @@ def evaluate(
         }
 
     fields, run_log = parse_card(run_file.read_text(encoding="utf-8"))
+    if mismatch := workflow_mismatch(fields):
+        return {
+            "phase": "safety", "next": "Stop — wrong workflow", "skill": "none", "reason": mismatch,
+            "blocked_by": ["wrong workflow"], "warnings": [], "validation_errors": [mismatch],
+        }
     mode = clean_token(fields.get("mode", "")) if "|" in fields.get("mode", "") else fields.get("mode", "").strip().lower()
     profile = (
         clean_token(fields.get("review profile", ""))
