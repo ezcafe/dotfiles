@@ -2,7 +2,7 @@
 name: my-dev-flow-v3-design
 description: >-
   Runs ideation, Gate A, skim, analyze, grill, design, design-phase, and
-  design-update in an isolated subagent. Use for my-dev-flow-v3-design.
+  design-update and TDD plan repair in an isolated subagent. Use for my-dev-flow-v3-design.
 compatibility: Requires git. Uses isolated subagent handoff when orchestrated.
 metadata:
   version: "3.2"
@@ -19,4 +19,4 @@ metadata:
 2. Block `gate-a`..`design-phase` while ideation unpaid (`blocked — ideation unpaid`); block `skim` before `01a-gate-a.md`=`ok`; block `design`/`design-update` while Grill open; block `design-update` while `design-stale` active.
 3. `03-design.md` uses [assets/03-design-simple.md](../my-dev-flow-v3/assets/03-design-simple.md) for Mode `simple` and [assets/03-design.md](../my-dev-flow-v3/assets/03-design.md) for Mode `full` (always record `Confidence: high | medium | low`).
 
-**Stages (`stages/<id>.md`):** `ideation`, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update`.
+**Stages (`stages/<id>.md`):** `ideation`, `gate-a`, `skim`, `analyze`, `grill`, `design`, `design-phase`, `design-update`, `fix-tdd-plan`.

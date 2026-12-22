@@ -38,11 +38,14 @@ That copies each package with a `SKILL.md` into `~/.cursor/skills/<name>/` witho
 | [my-dev-flow-v3-review](my-dev-flow-v3-review/SKILL.md) | v3 Adv / Quality / lenses / code-review-phase |
 | [my-dev-flow-v3-test](my-dev-flow-v3-test/SKILL.md) | v3 Smoke / test-full / test-lite |
 | [my-dev-flow-v3-merge](my-dev-flow-v3-merge/SKILL.md) | v3 Gate C → commit / push / PR / merge |
+| [my-dev-flow-v4](my-dev-flow-v4/SKILL.md) | Opt-in preview for new runs. Invoke `start my-dev-flow-v4` with all six v4 companions available from the same skills root. It defaults to local completion and source search. |
 | [my-gtd-flow](my-gtd-flow/SKILL.md) | Lazy GTD: GitHub Projects / Reminders, Calendar / Outlook, 9–5 plan |
 | [myplan](myplan/SKILL.md) | Discovery → spec → plan (use *before* task breakdown) |
 | [vercel-react-best-practices](vercel-react-best-practices/SKILL.md) | React/Next performance rule catalog |
 | [clean-minimal-ui](clean-minimal-ui/SKILL.md) | Visual tokens and clean-minimal styling |
 | [web-design-guidelines](web-design-guidelines/SKILL.md) | UI guideline compliance audit |
+
+Resume existing v3 workflow cards with v3. The Runner crew still uses v3, so start a v4 preview directly through the skill. Keep the skill version with the run when handing it off between sessions.
 
 ## Project overrides
 

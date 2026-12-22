@@ -74,6 +74,41 @@ class NextStepTests(unittest.TestCase):
         res = next_step.evaluate(self.run_dir)
         self.assertEqual(res["next"], "design-phase")
 
+    def test_bundled_design_review_requires_eligible_scope_and_both_verdicts(self):
+        fields = {
+            "Has UI / API / DB / auth/PII/schema": "no | yes | yes | no",
+            "Notes": "ideation-confirmed",
+            "Provenance": 'ideation-confirmed — user: "Add an invoice field"',
+        }
+        self.write("00-run.md", self.base_card(Mode="full", **fields))
+        for name, result in (("01a-gate-a.md", "ok"), ("02-skim.md", "done"),
+                             ("02-analysis.md", "done"), ("02b-grill.md", "frontier-empty")):
+            self.write(name, f"**Result:** {result}\n")
+        self.write("03-design.md", "**Result:** done\n**Confidence:** high\n**Design review scope:** bundled\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design-review-bundled")
+        self.write("03a-design-review-log.md", "**Result:** pending\n**Review scope:** isolated\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "api|db")
+        self.write("03a-design-review-log.md", "**Result:** clean\n")
+        self.write("03a-api-contract-review.md", "**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design-review-bundled")
+        self.write("03a-db-design-review.md", "**Result:** clean\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+        self.write("00-run.md", self.base_card(Mode="full", **{**fields, "Review profile": "full"}))
+        self.write("03a-db-design-review.md", "**Result:** pending\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "db-design-review")
+
+    def test_lite_review_bundle_requires_no_lenses_or_stale_evidence(self):
+        passed = {"Last stage": "build", "Last Verify": "verify-pass", "Last verify settle-gen": "0",
+                  "Last verify-pass at": "2026-12-15T18:00:00+07:00"}
+        self.write("00-run.md", self.base_card(**passed))
+        route = next_step.evaluate(self.run_dir)
+        self.assertEqual(route["bundle"], ["code-review-phase", "test-lite"])
+        self.assertIn("Bundle:", next_step.load_prompt_block(self.run_dir, route["next"], bundle=route["bundle"]))
+        for additional in ({"Lens plan": "perf"}, {"Stale flags": "test-stale"},
+                           {"Has UI / API / DB / auth/PII/schema": "no | no | no | yes", "Lens plan": "security"}):
+            self.write("00-run.md", self.base_card(**passed, **additional))
+            self.assertNotIn("bundle", next_step.evaluate(self.run_dir))
+
     def test_simple_mid_open_grill_goes_to_grill(self):
         self.write(
             "00-run.md",
@@ -112,6 +147,9 @@ class NextStepTests(unittest.TestCase):
         self.write("04-tasks.md", "# Tasks\n\n## Planned tests\n\n| Case | Failing test name |\n|------|---|\n| TC1 | test_tax |\n")
         res = next_step.evaluate(self.run_dir)
         self.assertEqual(res["next"], "tdd-review")
+        self.write("04a-tdd-test-review.md", "**Result:** needs more tests\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "fix-tdd-plan")
+        self.write("04a-tdd-test-review.md", "**Result:** pending\n")
 
         # A manual cross-slice check does not count as a planned automated test.
         self.write(
@@ -711,7 +749,6 @@ class NextStepTests(unittest.TestCase):
         self.write(
             "00-run.md",
             self.base_card(
-                Confidence="low",
                 **{
                     "Has UI / API / DB / auth/PII/schema": "no | no | no | no",
                     "Notes": "ideation-confirmed, grill-skip",
@@ -719,6 +756,7 @@ class NextStepTests(unittest.TestCase):
                 },
             ),
         )
+        self.write("03-design.md", "**Result:** done\n**Confidence:** Low — unresolved behavior\n")
         res_low = next_step.evaluate(self.run_dir)
         self.assertEqual(res_low["next"], "gate-b")
         self.assertEqual(res_low["gate_b_tier"], "blocking")
@@ -727,7 +765,6 @@ class NextStepTests(unittest.TestCase):
         self.write(
             "00-run.md",
             self.base_card(
-                Confidence="low",
                 **{
                     "Last stage": "test-lite",
                     "Last Verify": "verify-pass",
@@ -742,6 +779,20 @@ class NextStepTests(unittest.TestCase):
         gc_low = next_step.evaluate(self.run_dir)
         self.assertEqual(gc_low["next"], "gate-c")
         self.assertEqual(gc_low["gate_c_tier"], "blocking")
+
+        card = self.run_dir / "00-run.md"
+        original = card.read_text(encoding="utf-8")
+        auto_approved = (
+            '- **Gate C tier:** auto\n'
+            '- **Gate C revision:** tree:abc123\n'
+            '- **Gate C execution:** {"push":{"target":"origin feature","state":"pending"}}\n'
+        )
+        self.write("00-run.md", original.replace(
+            "- **Gate C approved:** none\n", "- **Gate C approved:** push\n" + auto_approved,
+        ).replace("- **Provenance:** none", "- **Provenance:** gate-c-auto — evidence: prior clean checks"))
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c")
+        self.write("03-design.md", "**Result:** done\n**Confidence:** high — known contract\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_c_action"], "push")
 
     def test_invalid_unedited_mode_and_backtick_result_and_canonical_04a(self):
         self.write("00-run.md", self.base_card(Mode="simple | full"))

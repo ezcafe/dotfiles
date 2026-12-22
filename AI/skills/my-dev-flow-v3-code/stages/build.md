@@ -6,6 +6,8 @@ Verify gate max 3 — [verify.md](../../my-dev-flow-v3/references/verify.md) · 
 
 Check in order: (1) Design clean → (2) Grill closed → (3) `04a ok` → (4) no `design-stale`/`design-backloop` → (5) Gate B settled ([SKILL.md](../SKILL.md#build-prerequisites)). Block with `Result: blocked — <reason>` if unmet.
 
+Before editing, confirm the current router still permits Build for the handed-off scope and generation. A blocking Gate B approval is also bound to the reviewed artifacts. Return a blocker if the design changed after approval.
+
 ## Do
 
 After the caller check, check [slice prerequisites](../../my-dev-flow-v3/references/verify.md#slice-prerequisites) and match slices to [specialist checks](../references/specialists.md). Default to one writer. Only split independent work under the linked rules, then join all writers before Verify.

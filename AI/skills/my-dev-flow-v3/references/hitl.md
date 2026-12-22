@@ -39,7 +39,7 @@ Never invent quotes; use canonical `kebab-case` tokens via `card-ops.py note` (o
 
 | Token / Approval | Provenance key | Required proof |
 |------------------|----------------|----------------|
-| `Gate B approved` / `Gate C approved` | `gate-b-approved` / `gate-c-approved` | `user: "<exact words ≥12 chars>"` |
+| `Gate B approved` / `Gate C approved` | `gate-b-approved` / `gate-c-approved` | Verbatim affirmative reply linked to the recorded request ID and scope, or a prior explicit instruction approving the exact scope (≥12 characters) |
 | `docs-only` / `smoke-waive` / `gate-c-test-override` | same key | `user: "<exact words ≥12 chars>"` |
 | `smoke-pass` | `smoke-pass-rerun` | `evidence: Smoke-Task + 06 Smoke after verify-pass settle-gen=<N>` |
 | `ideation-confirmed` | `ideation-confirmed` | Clear request quote or legacy confirmation quote `user: "<exact words ≥12 chars>"`. For a new playback confirmation, `evidence: 01-idea.md#playback-N` with the exact playback and verbatim affirmative reply under that heading. |

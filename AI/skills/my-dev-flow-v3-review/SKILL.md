@@ -15,7 +15,7 @@ For review passes and lenses, apply [the shared review checklist](review.md) aft
 
 Five-axis review (correctness, readability, architecture, security, performance), structural ambition (delete unnecessary complexity), and behavior-preserving cleanup.
 
-**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v3/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. On `profile=lite` with `Has auth=no` and a small diff, the parent may bundle `code-review-phase`, ≤1 lens, and `test-lite` into one independent verifier subagent (same non-Code LLM family). Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references, continue unpaid stages until Hard stop, and leave parent-only card fields to the parent. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. The router can bundle `code-review-phase` and `test-lite` for `simple` + `lite` with `auth=no`, no planned lens and no stale review or tests. The same independent verifier checks diff size and completes review before entering Test. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry).
 
 ## Gate checks (`adversarial`, `quality`, `code-review-phase`)
 

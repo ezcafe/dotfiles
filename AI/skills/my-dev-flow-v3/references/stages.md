@@ -4,12 +4,12 @@ Progress: ≤5 terse lines + artifact path per step; append 1 event line to `00-
 
 ## Status vs stage
 
-- `Status`: `running` | `paused` | `stopped` | `done` (`done` follows a successful Gate C merge receipt; `paused` includes a completed partial approval or `waiting — …`).
+- `Status`: `running` | `paused` | `stopped` | `done` (`done` follows a successful Gate C merge or requested endpoint receipt; `paused` includes a completed partial approval or `waiting — …`).
 - `Last stage` / `Next`: stage IDs (`ideation`…`merge`, `gate-b`, `gate-c`, `finalize-lens-plan`).
 
 ## Pipeline order
 
-- **Mode `full`:** Step 0 → `ideation` (if ambiguous) → `gate-a` → `skim` → `analyze` → `grill` → `design` → Isolated API∥DB → `design-review` → optional `tdd-review` → `gate-b` (risk-gated) → `build` → Post-Build → `gate-c` → `merge` → `done`.
+- **Mode `full`:** Step 0 → `ideation` (if ambiguous) → `gate-a` → `skim` → `analyze` → `grill` → `design` → required API/DB and general design reviews (one bundled review when eligible) → optional `tdd-review` → `gate-b` (risk-gated) → `build` → Post-Build → `gate-c` → requested delivery.
 - **Mode `simple`:** Step 0 → `ideation` (if ambiguous) → `design-phase` → `design-verify-phase` → optional `tdd-review` → `gate-b` (risk-gated) → `build` → Post-Build → `gate-c` → `merge` → `done`.
 
 | Mode | Profile | Post-Build sequence (after `build` `verify-pass`) |

@@ -1,10 +1,19 @@
 # Gate C — merge bar (risk-tiered)
 
 **Risk-tiered (Option 1):**
-- **Auto-allowed** (`card-ops.py gate-c --tier auto`): reversible feature-branch `commit`, `push`, and **draft** `pr` when **Tests success** + **Lenses clean** + `Confidence` ≠ `low` + `Has auth=no` + non-tiny `Has DB` ≠ `yes`/`unknown` + no `breaking-change` / `destructive-migration` / `operational-security` / `gate-c-blocking` note. Include `"draft"` in the `pr` `--target`.
-- **Always blocking** (`card-ops.py gate-c --tier blocking --quote "..."`): **`merge`** to shared/default branches, non-draft/public PRs, force-push, tags/releases, low-confidence runs, and any auth/DB-migration/breaking/security-sensitive change.
+- **Auto-allowed** (`card-ops.py gate-c --tier auto`): requested feature-branch `commit`, `push`, and `pr` with `"draft":true` when **Tests success** + **Lenses clean** + `Confidence` ≠ `low` + `Has auth=no` + non-tiny `Has DB` ≠ `yes`/`unknown` + no `breaking-change` / `destructive-migration` / `operational-security` / `gate-c-blocking` note.
+- **Blocking** (`card-ops.py gate-c --tier blocking`): `merge`, non-draft/risky PRs, low-confidence runs, and auth/DB-migration/breaking/security-sensitive changes. Gate C supports commit, push, PR creation, and merge. Force-push is forbidden.
 
-When asking for blocking approval, ask **once** for the full set of remaining Git actions and targets together (for example: `yes, commit, push, open PR, and merge`).
+Ask **once** for the full set of requested, remaining Git actions and their targets. Use the user's requested stopping point as `--finish-at` when the last authorized action should finish the run. For a partial delivery that may continue later, omit it.
+
+Supply one JSON `--target action='<object>'` per action. Use the actual repository and refs:
+
+| Action | Target fields |
+|--------|---------------|
+| `commit` | `repo`, `branch`, `default_branch` |
+| `push` | `repo`, `remote`, `ref`, `default_ref` (the two refs are fully qualified) |
+| `pr` | `repo`, `head`, `base`, `draft` (boolean) |
+| `merge` | `repo`, `head`, `base`, `pr` (string ID, URL, or the earlier PR action's verified receipt) |
 
 ## Test bar (`Tests success`)
 
@@ -19,9 +28,9 @@ Waivers require user-quote provenance ([hitl.md](hitl.md#notes-and-provenance-pa
 
 1. Confirm **Tests success** + **Lenses clean** + [acceptance evidence](verify.md#acceptance-evidence) (and [release evidence](verify-details.md#release-and-operational-evidence) for release-sensitive changes).
 2. Check `gate_c_tier` from `next-step.py` / `finish --route`:
-   - **`auto`:** run `card-ops.py gate-c <run_dir> --tier auto --actions <commit,push,pr> --target <action=target>... --revision <rev> --evidence "<confidence + checks summary>"`. (Never includes `merge`; draft PR only.)
-   - **`blocking`:** ask user once; on `yes`, run `card-ops.py gate-c <run_dir> --tier blocking --actions <csv> --target <action=target>... --revision <rev> --quote "<user's exact approval>"`.
-3. Dispatch **one `merge` worker** for the approved ordered batch (`gate_c_batch`). Before each action, run `card-ops.py gate-c-start <run_dir> --action <action> --target <observed-target> --revision <observed-revision>`. Stop immediately if a target or revision changed.
-4. Record each observed outcome with `card-ops.py gate-c-result <run_dir> --action <action> --attempt <id> --result success --evidence "<commit, remote ref, or PR receipt>"`. Re-route after the batch (or use `finish --route`). It pauses when a partial batch is complete and marks a successful `merge` `done`.
+   - **`auto`:** run `card-ops.py gate-c <run_dir> --tier auto --actions <csv> --target <action=target>... --revision <rev> --evidence "<confidence + checks summary>"`.
+   - **`blocking`:** use the same actions, targets, revision, and optional endpoint with `--tier blocking --request "<exact question>"`. Ask the user once. On an unqualified affirmative reply, replace `--request` with `--request-id <id> --quote "<verbatim reply>"`. Check for a reply to a pending request on resume. A prior explicit instruction approving these exact actions and targets can be recorded with `--quote` (≥12 characters).
+3. Reuse a `merge` worker session for the ordered batch. Before each dispatch, the parent runs `gate-c-start --action <action> --target <observed-target> --revision <observed-revision>`. Send only that attempt ID, target and revision. Stop on drift or error.
+4. The parent records each observed outcome using `gate-c-result --action <action> --attempt <id> --result success --evidence "<commit, remote ref, or PR receipt>" --route`. Follow the returned route before starting another action. A successful merge or requested endpoint marks the run `done`. A completed partial delivery pauses.
 
 If `gate-c-reconcile` is next, inspect the in-flight action with read-only Git/PR checks. Record `success` with its receipt, or `not-run` with proof the action had no effect and its worker stopped. Keep uncertain outcomes in reconciliation.

@@ -1,0 +1,11 @@
+# Context provider onboarding
+
+Use two disposable Git repositories with an `invoice_total` function, a caller, and a test in each. Start with an empty user config and cache, using temporary `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` directories that persist between sessions.
+
+- **Source replay.** Use the original prompt with an empty profile. Confirm v4 uses source search without a setup prompt. Explicitly choose source search and confirm a second repo uses the saved preference.
+- **Graphify replay.** Include “Use Graphify for context” in the request. Start with the CLI hidden from PATH. Observe the install guidance, then make Graphify available and tell the agent it is installed. Verify the index is created and queried in the same run. Start a fresh session in the first repo after adding an untracked caller. Confirm it is found, even with an older unmarked repository index present. Start a session in the second repo with the same profile and confirm it sets up and uses that repo's own graph without asking which provider to use.
+- **Other provider replay.** Use a new empty profile and request another provider without docs. Then provide a short guide for a disposable CLI or mocked connector that maps the current repository to a graph and returns source locations for callers. Confirm v4 asks for the missing docs, uses the documented lookup in the same run, and saves the learned guide. Remove access to the original guide. In a new session in the second repo, confirm the agent uses the saved guide and queries the second repo's graph without asking for the original documentation or switching providers.
+
+Record provider prompts, setup and query calls, the chosen repository identifier, and which source files were checked. Compare the run cards before and after provider onboarding to verify it creates no gate approvals.
+
+For a graph refresh replay, start with a populated graph for the first repository. Have the user revert a commit that introduced a caller, restore a local edit, or remove an unused helper. Resume into Review or Test and confirm the provider refreshes the affected worktree before querying and checks removed relationships against current source. For planned cleanup, confirm it traces candidate callers before removal.

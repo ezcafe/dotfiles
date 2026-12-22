@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -21,10 +22,12 @@ SKILL_MAP: dict[str, str] = {
     "design": "my-dev-flow-v3-design",
     "design-phase": "my-dev-flow-v3-design",
     "design-update": "my-dev-flow-v3-design",
+    "fix-tdd-plan": "my-dev-flow-v3-design",
     "api-contract-review": "my-dev-flow-v3-design-review",
     "db-design-review": "my-dev-flow-v3-design-review",
     "api|db": "my-dev-flow-v3-design-review",
     "design-review": "my-dev-flow-v3-design-review",
+    "design-review-bundled": "my-dev-flow-v3-design-review",
     "design-verify-phase": "my-dev-flow-v3-design-review",
     "tdd-review": "my-dev-flow-v3-design-review",
     "build": "my-dev-flow-v3-code",
@@ -55,6 +58,29 @@ VALID_PROFILES = {"full", "lite", "skip-review"}
 VALID_HAS = {"yes", "no", "unknown"}
 VALID_STATUSES = {"running", "paused", "stopped", "done"}
 GATE_C_ACTIONS = ("commit", "push", "pr", "merge")
+ISOLATED_DESIGN_REVIEWS = {
+    "api-contract-review": "03a-api-contract-review.md",
+    "db-design-review": "03a-db-design-review.md",
+}
+DESIGN_REVIEW_INPUTS = ("02b-grill.md", "03-design.md", "04-tasks.md")
+
+
+def artifact_fingerprint(run_dir: pathlib.Path, names: Iterable[str]) -> str:
+    digest = hashlib.sha256()
+    for name in names:
+        path = run_dir / name
+        digest.update(name.encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest() if path.is_file() else b"missing")
+    return digest.hexdigest()
+
+
+def gate_b_design_revision(run_dir: pathlib.Path, fields: dict[str, str]) -> str:
+    artifacts = artifact_fingerprint(run_dir, (
+        "01-idea.md", *DESIGN_REVIEW_INPUTS, *ISOLATED_DESIGN_REVIEWS.values(),
+        "03a-design-review-log.md", "04a-tdd-test-review.md",
+    ))
+    context = [fields.get(key, "") for key in ("mode", "review profile", "has ui / api / db / auth/pii/schema")]
+    return hashlib.sha256(json.dumps([artifacts, *context]).encode()).hexdigest()
 
 _PROVENANCE_SPLIT_RE = re.compile(r";\s+(?=[a-z0-9][a-z0-9-]*\s+—\s+)")
 
@@ -261,6 +287,14 @@ def field_in_file(path: pathlib.Path, label: str) -> str | None:
     return clean_token(m.group(1), lower=False)
 
 
+def design_confidence(run_dir: pathlib.Path, legacy: str = "") -> str:
+    value = field_in_file(run_dir / "03-design.md", "Confidence")
+    if value is None:
+        return legacy.strip().lower()
+    match = re.fullmatch(r"(high|medium|low)(?:\s+[—–-]\s+\S.*)?", value.strip(), re.I)
+    return match[1].lower() if match else "low"
+
+
 def has_note(fields: dict[str, str], prefix: str) -> bool:
     notes = fields.get("notes", "").lower()
     return bool(re.search(rf"(?<![a-z0-9-]){re.escape(prefix.lower())}(?![a-z0-9-])", notes))
@@ -292,6 +326,14 @@ def gate_c_ledger(fields: dict[str, str]) -> dict[str, Any]:
 _IDEA, _SKIM, _ANALYSIS, _GRILL = "01-idea.md", "02-skim.md", "02-analysis.md", "02b-grill.md"
 _DESIGN, _TASKS, _REVIEW, _TESTS = "03-design.md", "04-tasks.md", "05-review-log.md", "06-test-log.md"
 _DESIGN_REVIEW = "03a-design-review-log.md"
+_API_REVIEW, _DB_REVIEW, _TDD_REVIEW = "03a-api-contract-review.md", "03a-db-design-review.md", "04a-tdd-test-review.md"
+_DESIGN_UPDATE_FINDINGS = {
+    _DESIGN_REVIEW: "needs update",
+    _API_REVIEW: "needs update",
+    _DB_REVIEW: "needs update",
+    _TDD_REVIEW: "needs more tests",
+}
+_LARGE_EVIDENCE_BYTES = 16 * 1024
 
 PROMPT_INPUTS: dict[str, tuple[str, ...]] = {
     "ideation": (_IDEA,),
@@ -301,11 +343,13 @@ PROMPT_INPUTS: dict[str, tuple[str, ...]] = {
     "grill": (_IDEA, _ANALYSIS, _GRILL),
     "design": (_IDEA, _ANALYSIS, _GRILL, _DESIGN),
     "design-phase": (_IDEA, _GRILL, _DESIGN, _TASKS),
-    "design-update": (_GRILL, _DESIGN, _TASKS, _DESIGN_REVIEW, "03a-api-contract-review.md", "03a-db-design-review.md"),
+    "design-update": (*_DESIGN_UPDATE_FINDINGS, _DESIGN, _TASKS, _GRILL),
+    "fix-tdd-plan": (_TDD_REVIEW, _TASKS, _DESIGN),
     "api|db": (_GRILL, _DESIGN, _TASKS),
     "api-contract-review": (_GRILL, _DESIGN, _TASKS),
     "db-design-review": (_GRILL, _DESIGN, _TASKS),
     "design-review": (_GRILL, _DESIGN, _TASKS, "03a-api-contract-review.md", "03a-db-design-review.md"),
+    "design-review-bundled": (_GRILL, _DESIGN, _TASKS, "03a-api-contract-review.md", "03a-db-design-review.md"),
     "design-verify-phase": (_GRILL, _DESIGN, _TASKS),
     "tdd-review": (_DESIGN, _TASKS, "04a-tdd-test-review.md"),
     "build": (_GRILL, _DESIGN, _TASKS, _TESTS),
@@ -355,7 +399,13 @@ def resolve_stage_target(nxt: str) -> tuple[str, list[str]]:
     return skill, [f"{skill}/stages/{nxt}.md"]
 
 
-def build_prompt_payload(run_dir: pathlib.Path, nxt: str) -> dict[str, Any]:
+def build_prompt_payload(
+    run_dir: pathlib.Path,
+    nxt: str,
+    *,
+    bundle: tuple[str, ...] | list[str] = (),
+    evidence_refs: tuple[str, ...] | list[str] = (),
+) -> dict[str, Any]:
     card = run_dir / "00-run.md"
     if not card.is_file():
         raise SystemExit(f"Missing {card}")
@@ -399,7 +449,14 @@ def build_prompt_payload(run_dir: pathlib.Path, nxt: str) -> dict[str, Any]:
         optional_map.append(("verify_revision", "Last verify revision"))
     if stage in {"build", "fix-tests", "fix-review", "adversarial", "quality", "code-review-phase", "lens"}:
         optional_map.extend((("owned_files", "Owned files"), ("baseline", "Pre-dispatch baseline")))
-    optional_map.append(("confidence", "Confidence"))
+    if stage in {"api|db", *ISOLATED_DESIGN_REVIEWS, "design-review", "design-review-bundled", "design-verify-phase", "tdd-review"}:
+        delta = get_field(lines, "Design delta") or ""
+        prefix = f"gen:{snap['gen']} — "
+        if delta.startswith(prefix):
+            snap["design_delta"] = delta.removeprefix(prefix)
+    confidence = design_confidence(run_dir, get_field(lines, "Confidence") or "")
+    if confidence:
+        snap["confidence"] = confidence
     for key, label in optional_map:
         val = get_field(lines, label)
         if val and val.lower() not in {"none", "n/a", "design: none | code: none"}:
@@ -408,6 +465,18 @@ def build_prompt_payload(run_dir: pathlib.Path, nxt: str) -> dict[str, Any]:
     evidence = [name for name in PROMPT_INPUTS[stage] if (run_dir / name).is_file()]
     if stage == "merge-findings":
         evidence.extend(sorted(p.name for p in run_dir.glob("05-lens-*.md") if p.is_file()))
+    active_findings = [
+        name for name in evidence
+        if stage in {"design-update", "fix-tdd-plan"} and name in _DESIGN_UPDATE_FINDINGS
+        and first_result(run_dir / name) == _DESIGN_UPDATE_FINDINGS[name]
+    ]
+    references = {}
+    for item in evidence_refs:
+        identifier, _, location = require_single_line(item, "--evidence-ref").partition("=")
+        name, _, section = location.partition("#")
+        if not identifier or name not in evidence or not section or identifier in references:
+            raise SystemExit("--evidence-ref requires a unique ID=<stage evidence file>#<section or check ID>")
+        references[identifier] = location
     return {
         "ok": True,
         "action": "prompt",
@@ -417,7 +486,11 @@ def build_prompt_payload(run_dir: pathlib.Path, nxt: str) -> dict[str, Any]:
         "skill_md": f"{skill}/SKILL.md",
         "open": opens,
         "evidence": evidence,
+        "active_findings": active_findings,
+        "large_evidence": [name for name in evidence if (run_dir / name).stat().st_size >= _LARGE_EVIDENCE_BYTES],
         "snapshot": snap,
+        "bundle": bundle,
+        "references": references,
     }
 
 
@@ -428,12 +501,30 @@ def format_prompt_block(out: dict[str, Any]) -> str:
         f"Card: slug={s['slug']} | mode={s['mode']} | profile={s['profile']} | gen={s['gen']} | status={s['status']} | has={s['has']}",
         f"Open: {', '.join(out['open'])}",
     ]
-    extras = [f"{k}={s[k]}" for k in ("stale", "lens_plan", "verify_revision", "owned_files", "baseline") if k in s]
+    extras = [f"{k}={s[k]}" for k in ("stale", "lens_plan", "verify_revision", "owned_files", "baseline", "confidence") if k in s]
     if extras:
         lines.append("Active: " + " | ".join(extras))
-    if out["evidence"]:
-        lines.append("Evidence (relative to Run): " + ", ".join(out["evidence"]))
+    if s.get("design_delta"):
+        lines.append("Design delta: " + s["design_delta"])
+    findings = out["active_findings"]
+    if findings:
+        lines.append("Read findings first (relative to Run): " + ", ".join(findings))
+    references = [name for name in out["evidence"] if name not in findings]
+    if references:
+        lines.append("Evidence (relative to Run): " + ", ".join(references))
+    if out["references"]:
+        lines.append("Evidence IDs: " + " | ".join(f"{key}={value}" for key, value in out["references"].items()))
+    if out["bundle"]:
+        lines.append("Bundle: " + " → ".join(out["bundle"]) + "; apply each stage's guards.")
+    if out["large_evidence"]:
+        lines.append(
+            f"Index before reading large inputs ({', '.join(out['large_evidence'])}): "
+            "my-dev-flow-v3/scripts/evidence-index.py <file>; load sections by line range."
+        )
+    scope = "stay within the bundle" if out["bundle"] else "stay in this skill"
     lines.append(
-        "Rules: ground external claims in primary docs; stay in this skill; do not open my-dev-flow-v3/SKILL.md or write parent-only 00-run.md fields; return Result, After signals, Stop reason, Skipped/Risks, Blocked."
+        "Rules: use the snapshot; read relevant evidence only, expanding to cover stage checks. "
+        f"Ground external claims in primary docs; {scope}; do not open my-dev-flow-v3/SKILL.md "
+        "or write parent-only 00-run.md fields; return Result, After signals, Stop reason, Skipped/Risks, Blocked."
     )
     return "\n".join(lines)

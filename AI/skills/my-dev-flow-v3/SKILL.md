@@ -30,12 +30,12 @@ metadata:
 
 ## Hard rules
 
-1. **Risk-tiered Gate C (Option 1):** `merge` to shared/default branches, force-push, tags/releases, non-draft/risky PRs, and low-confidence runs are **always blocking** ([gate-c.md](references/gate-c.md)). Reversible feature-branch `commit`, `push`, and **draft** `pr` may auto-run when `Tests success` + `Lenses clean` + eligible.
+1. **Risk-tiered Gate C:** Execute only requested delivery actions. Shared/default-branch merges, non-draft/risky PRs, and low-confidence runs are **blocking** ([gate-c.md](references/gate-c.md)). Eligible feature-branch commits, pushes, and draft PRs may run automatically after verification.
 2. **Parent-only writes:** subagents never write approvals, waivers, `Status`, `Last stage`, `Next`, `Has`, `Stale flags`, verify stamps, or `Round`; return `candidate …` / `proposed Has` only ([hitl.md](references/hitl.md)).
 3. **Ask only on low confidence or complex decisions:** auto-proceed on high-confidence, reversible choices (log `[assumed — reversible]`). Ask only for ambiguous/low-confidence intent, breaking/irreversible/complex `grill` choices, blocking [Gate B](references/gate-b.md#tier), blocking [Gate C](references/gate-c.md), or `Decision N`.
 4. **Quality bars:** Design + required reviews `clean` before Build; no non-trivial production code without failing test first; never advance on `verify-fail`; no secrets in commits; never force-push.
 5. **Helpers:** Mutate `00-run.md` with `python3 -B {skill}/scripts/card-ops.py --compact <cmd>`. Prefer `finish --route` to save a routing call per stage.
-6. **Isolation & models:** keep authors and reviewers on different LLM families ([models.md](references/models.md)). Fast paths cut cold starts without breaking independence: batch approved `merge` actions, combine `code-review-phase` + `test-lite` on `lite` (`auth=no`), and run one `design-review` with API+DB checks for small changes.
+6. **Isolation & models:** keep authors and reviewers on different LLM families ([models.md](references/models.md)). Follow router bundles for eligible small design reviews and lite review/test runs. Reuse one merge worker session for an approved action sequence, with parent-recorded attempts and receipts between actions.
 7. **Output style:** status replies, `Run log`, and logs `01a`/`02*`/`03a*`/`05*`/`06*` stay terse (≤5 lines + path). User-facing `03-design.md` and `Decision N` stay plain with concrete examples.
 
 ## Source grounding
@@ -57,7 +57,7 @@ Ground local behavior in repo code, pinned dependencies, tool output, run artifa
 2. Infer `Mode`, `Review profile` ([stages.md](references/stages.md)), and `Has UI / API / DB / auth/PII/schema` (`yes` | `no` | `unknown`).
 3. Create `.my-docs/workflow/<slug>/` and seed **only** `00-run.md` via `card-ops.py seed`.
 4. Pass `--ideation-confirmed "<excerpt ≥12 chars>"` when goal, scope, and acceptance criteria are unambiguous.
-5. `simple` + all 4 `Has=no` → `skip-review`; `skip-review` + non-auth `Has=yes` → auto-upgrade to `lite`.
+5. Use `lite` for simple behavior changes. Reserve `skip-review` for eligible trivial work or explicit requests, with all four `Has=no`. Upgrade `skip-review` to `lite` if a non-auth `Has` flips to yes.
 
 ### Mid-run Upgrade
 
@@ -65,11 +65,11 @@ Run `card-ops.py upgrade .my-docs/workflow/<slug> [--profile lite|full]` (manual
 
 ### Build and Fix scope handoff
 
-Pre-dispatch (`build`, `fix-review`, `fix-tests`): run `card-ops.py scope <run_dir> --owned "<files from 04-tasks.md>" --git-baseline` (keeps initial `Build baseline` across retries). Post-return: diff against `Owned files` + baseline; preserve pre-existing dirty work; escalate unauthorized out-of-scope edits via Decision N. For independent slices, parent may enable [Build specialists](../my-dev-flow-v3-code/references/specialists.md). On restart, confirm prior writers stopped and check [Build checkpoints](references/verify-details.md#build-checkpoints).
+Pre-dispatch (`build`, `fix-review`, `fix-tests`): run `card-ops.py scope <run_dir> --owned "<repo-relative files from 04-tasks.md>" --git-baseline` with other writers stopped. For a passing return, record Verify with `verify --result pass --revision <rev> --scope-compare dispatch` to check scope and revision in one snapshot. For a failed return, inspect `scope --compare dispatch` before recording failure. Use `scope --compare build` for cumulative changes. Preserve pre-existing dirty work and escalate unauthorized edits via Decision N. For independent slices, parent may enable [Build specialists](../my-dev-flow-v3-code/references/specialists.md). On restart, confirm prior writers stopped and check [Build checkpoints](references/verify-details.md#build-checkpoints).
 
 ### Resume and abort
 
-Read `00-run.md`. Stop on `done`, `stopped`, or **paused-wait**. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](references/inline-build-recovery.md).
+Start with the compact route below. Read card fields or recent log entries only as needed. Stop on `done`, `stopped`, or **paused-wait**. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](references/inline-build-recovery.md).
 
 ---
 
@@ -86,14 +86,14 @@ Enforce `next-step.py` stops (`done`, `stopped`, `paused-wait`, `Pending paralle
 
 Discard subagent transcripts; keep only `00-run.md` and artifacts.
 
-1. **Scope (`build`, `fix-review`, `fix-tests`):** diff against `Owned files` + baseline.
+1. **Scope (`build`, `fix-review`, `fix-tests`):** check scope and revision in the Verify command for a passing return. On a failed return, compare scope before recording failure.
 2. **`Has` & lenses:** apply `has-flip` on `proposed Has` flip to `yes`; record verified `operational-security` / `performance-check` / `reuse-existing-auth` notes ([lenses.md](references/lenses.md)).
-3. **Verify & stale:** record `verify --result pass --revision <rev>` or `--result fail` (Decision N at 3× fail). Apply `backloop`, `upgrade`, `design-update-done`, or `stale --review --test` as returned.
+3. **Verify & stale:** record `verify --result pass --revision <rev> --scope-compare dispatch` or `--result fail` (Decision N at 3× fail). Apply `backloop`, `upgrade`, `design-update-done --delta "…"`, or `stale --review --test` as returned.
 4. **Card finish + route:** run `card-ops.py finish <run_dir> --stage <id> [--status …] [--author-design … | --author-code …] [--parallel-done <id>] [--clear-*-stale] [--sync-merged] --route --log "<terse line>"`.
 5. **HITL:** only for low-confidence/complex questions or blockers — ask user, record reply/provenance, bump round (`finish --round-bump`), pause ([hitl.md](references/hitl.md)).
 6. **Reply:** ≤5 terse lines + artifact path → launch next stage.
 
-For `merge` worker returns, record each action receipt via `gate-c-result` ([gate-c.md](references/gate-c.md#gate-c-checklist)).
+For each `merge` worker return, record its receipt via `gate-c-result --route` before dispatching another action or reporting completion ([gate-c.md](references/gate-c.md#gate-c-checklist)).
 
 ---
 

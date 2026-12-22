@@ -2,6 +2,8 @@
 
 Build in **vertical slices** (1 failing test at a public seam → minimal code → repeat; tracer bullet first). Include full blast radius in `Files allowed`; mock only external boundaries; use independent worked literal outcomes; watch Red fail before Green. When `Has auth/PII/schema = yes`, include ≥1 negative boundary test (authz/tenant/malformed input). Pure wiring/copy/config/deletions may set `## Planned tests` = `N/A` (`<!-- N/A: reason -->`).
 
+Keep rows searchable by ID. Link to the design section for shared contracts and name the local fixture, action, and observable outcome in each case. Update existing rows when a revision changes their expected behavior.
+
 ## Vertical slices
 
 For each slice, write the command or manual procedure and its expected observable outcome in `Done evidence`. For a behavior-preserving refactor, plan to run the same relevant checks before and after the edit. For a bug fix, use the planned regression case and its expected Red and Green outcomes.

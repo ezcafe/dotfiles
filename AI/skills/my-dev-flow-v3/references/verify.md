@@ -10,7 +10,7 @@ For multi-slice checkpoints, plan corrections, cross-slice checks, release evide
 
 ## Tested revision
 
-Run `python3 -B {skill}/scripts/card-ops.py --compact revision <run_dir>` before and after Verify and each test stage (pass `--repo-root` if `run_dir` is outside the repo). Record `Updated` and `Verified revision` for suite runs, and `Smoke updated` + `Smoke revision` for independent Smoke. Use ISO-8601 timestamps with offsets. For `verify-revision` on a legacy run, repeat Verify on the current state before stamping.
+Run `card-ops.py --compact revision <run_dir>` before and after Verify and each test stage (pass `--repo-root` if needed). The parent can check the post-dispatch scope and revalidate the reported fingerprint in one pass with `verify --result pass --revision <rev> --scope-compare dispatch`. Record `Updated` and `Verified revision` for suite runs and `Smoke updated` and `Smoke revision` for independent Smoke. Use ISO-8601 timestamps with offsets. For legacy runs with an unsupported revision, repeat Verify on the current state before stamping.
 
 ## Acceptance evidence
 
@@ -23,6 +23,8 @@ For planned UI checks, inspect the rendered screen and carry out the planned bro
 ## Shared check evidence
 
 Use one check ID in `04-tasks.md` and one row per execution under `Acceptance evidence`. Reviewers may reuse the same execution when exercised inputs and relevant environment still match; cite the check ID, execution ref, observation, and lens-specific conclusion in `05-lens-<id>.md`. Reuse never replaces [Independent Smoke](#independent-smoke) or a required fresh verifier.
+
+Before running a check, look for a receipt matching the check ID, command or procedure, tested revision, exercised inputs, and environment. Within a suite, link a matching independent Smoke receipt or an already recorded execution where it satisfies the same planned case and coverage. Run commands required by the independent suite and rerun checks with changed inputs or ambiguous coverage. Record the cited execution ID and the gate it pays.
 
 ## Slice prerequisites
 

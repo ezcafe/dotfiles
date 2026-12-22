@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -33,6 +34,10 @@ class CardOpsTests(unittest.TestCase):
     def run_cmd(self, argv: list[str]):
         parser = card_ops.build_parser()
         args = parser.parse_args(argv)
+        if (getattr(args, "revision", None) or "").startswith("tree:"):
+            # These state-machine fixtures have no repository. Git validation is tested separately.
+            with patch.object(card_ops, "require_current_revision"):
+                return args.func(args)
         return args.func(args)
 
     def write_results(self, results):
@@ -185,9 +190,9 @@ class CardOpsTests(unittest.TestCase):
                 "note", str(self.run_dir), "--token", "grill-skip", "--quote", "yes",
                 "--idea-playback", "2",
             ])
-        with self.assertRaisesRegex(SystemExit, "at least 12"):
+        with self.assertRaisesRegex(SystemExit, "ready design"):
             self.run_cmd(["gate-b", str(self.run_dir), "--tier", "blocking", "--quote", "yes"])
-        with self.assertRaisesRegex(SystemExit, "at least 12"):
+        with self.assertRaisesRegex(SystemExit, "one --target"):
             self.run_cmd(["gate-c", str(self.run_dir), "--actions", "push", "--quote", "yes", "--revision", "tree:abc123"])
 
     def test_seed_gate_b_verify_and_validate_clean(self):
@@ -348,6 +353,52 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(build_handoff["evidence"], ["03-design.md", "06-test-log.md"])
         self.assertEqual(build_handoff["snapshot"]["owned_files"], "src/a.py")
         self.assertEqual(build_handoff["snapshot"]["baseline"], "HEAD abc123")
+
+    def test_design_update_prompt_prioritizes_open_findings_and_indexes_large_inputs(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "design-update", "--mode", "full",
+            "--profile", "full", "--has", "no,yes,yes,no",
+        ])
+        self.write_results({
+            "03a-api-contract-review.md": "needs update",
+            "03a-db-design-review.md": "clean",
+            "04a-tdd-test-review.md": "needs more tests",
+        })
+        body = "Implementation detail " * 900
+        (self.run_dir / "03-design.md").write_text(
+            f"**Result:** done\n## API contract\n{body}\n", encoding="utf-8",
+        )
+        prompt = card_ops.format_compact(
+            self.run_cmd(["prompt", str(self.run_dir), "--next", "design-update"])
+        )
+        self.assertIn(
+            "Read findings first (relative to Run): 03a-api-contract-review.md, 04a-tdd-test-review.md",
+            prompt,
+        )
+        self.assertIn("Evidence (relative to Run): 03a-db-design-review.md, 03-design.md", prompt)
+        self.assertIn("Index before reading large inputs (03-design.md):", prompt)
+        self.assertNotIn("Implementation detail", prompt)
+
+    def test_rejected_tdd_plan_requires_repair_then_independent_review(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "fix-tdd-plan", "--mode", "simple",
+            "--profile", "lite", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Show rounded amounts",
+        ])
+        self.write_results({
+            "02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean",
+            "04a-tdd-test-review.md": "needs more tests",
+        })
+        plan = self.run_dir / "04-tasks.md"
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "fix-tdd-plan")
+        finish = ["finish", str(self.run_dir), "--stage", "fix-tdd-plan", "--route"]
+        with self.assertRaises(SystemExit):
+            self.run_cmd(finish)
+        plan.write_text("## Planned tests\n\n- TC1 rounds a negative amount\n", encoding="utf-8")
+        result = self.run_cmd(finish)
+        self.assertEqual(result["route"]["next"], "tdd-review")
+        self.write_results({"04a-tdd-test-review.md": "clean"})
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
 
     def test_risk_gated_gate_b_allows_full_auto_when_low_risk_and_blocks_auth(self):
         self.run_cmd([
@@ -579,6 +630,8 @@ class CardOpsTests(unittest.TestCase):
         rev_out = self.run_cmd(["revision", str(wf)])
         self.assertTrue(rev_out["revision"].startswith("worktree:"))
 
+        local_notes = self.run_dir / "local notes.txt"
+        local_notes.write_text("pre-existing\n", encoding="utf-8")
         first = self.run_cmd(["scope", str(wf), "--owned", "app.py", "--git-baseline"])["baseline"]
         self.assertIn("rev:", first)
         src.write_text("v = 2\n", encoding="utf-8")
@@ -587,6 +640,48 @@ class CardOpsTests(unittest.TestCase):
         lines = card_ops.read_lines(wf / "00-run.md")
         self.assertEqual(card_ops.get_field(lines, "Build baseline"), first)
         self.assertEqual(card_ops.get_field(lines, "Pre-dispatch baseline"), second)
+        subprocess.run(["git", "-C", str(self.run_dir), "add", "--", "app.py"], check=True)
+        other = self.run_dir / "worker.txt"
+        other.write_text("added during dispatch\n", encoding="utf-8")
+        dispatch = self.run_cmd(["scope", str(wf), "--compare", "dispatch"])
+        self.assertEqual(dispatch["index_changed"], ["app.py"])
+        self.assertEqual(dispatch["worktree_changed"], ["worker.txt"])
+        self.assertEqual(dispatch["out_of_scope"], ["worker.txt"])
+        verify = ["verify", str(wf), "--result", "pass", "--scope-compare", "dispatch", "--revision"]
+        with self.assertRaisesRegex(SystemExit, "worker.txt"):
+            self.run_cmd([*verify, dispatch["revision"]])
+        build = self.run_cmd(["scope", str(wf), "--compare", "build"])
+        self.assertEqual(build["worktree_changed"], ["app.py", "worker.txt"])
+        other.unlink()
+        revision = self.run_cmd(["revision", str(wf)])["revision"]
+        with patch.object(card_ops, "worktree_entries", wraps=card_ops.worktree_entries) as entries:
+            self.run_cmd([*verify, revision])
+        self.assertEqual(entries.call_count, 1)
+
+    def test_design_update_reuses_only_a_matching_review_receipt(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "design-receipt", "--mode", "full",
+            "--profile", "full", "--has", "no,yes,yes,no",
+        ])
+        self.write_results({"03-design.md": "done", "03a-api-contract-review.md": "needs update"})
+        db = self.run_dir / "03a-db-design-review.md"
+        inputs = self.run_cmd(["review-inputs", str(self.run_dir)])["review_inputs"]
+        self.assertTrue(inputs)
+        db.write_text("**Result:** clean\n", encoding="utf-8")
+        finish = ["finish", str(self.run_dir), "--stage", "db-design-review", "--review-inputs", inputs]
+        self.run_cmd(finish)
+        update = ["design-update-done", str(self.run_dir), "--delta", "API-2 → client contract and T-API-2"]
+        self.assertEqual(self.run_cmd(update)["retained"], [db.name])
+        prompt = self.run_cmd(["prompt", str(self.run_dir), "--next", "api-contract-review"])
+        self.assertIn("Design delta: API-2", card_ops.format_compact(prompt))
+
+        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n\n- T-API-2\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd(update)["retained"], [])
+        self.assertEqual(card_ops.read_first_result(db), "pending")
+        db.write_text("**Result:** clean\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd(finish)["stale_review"], db.name)
+        self.assertEqual(card_ops.read_first_result(db), "pending")
 
     def test_finish_guards_clear_stale_flags_and_not_run_clears_attempt(self):
         self.run_cmd([
@@ -779,13 +874,19 @@ class CardOpsTests(unittest.TestCase):
                 "--target", "pr=origin feat -> main",
                 "--revision", revision, "--evidence", "high confidence tests green",
             ])
+        with self.assertRaisesRegex(SystemExit, "draft PR"):
+            self.run_cmd([
+                "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "pr",
+                "--target", 'pr={"repo":"repo","head":"draft-feature","base":"main","draft":false}',
+                "--revision", revision, "--evidence", "high confidence tests green",
+            ])
 
         # Eligible auto batch succeeds and emits gate_c_batch in order.
         self.run_cmd([
             "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "commit,push,pr",
-            "--target", "commit=feature/fix",
-            "--target", "push=origin feature/fix",
-            "--target", "pr=draft origin feature/fix -> main",
+            "--target", 'commit={"repo":"repo","branch":"feature/fix","default_branch":"main"}',
+            "--target", 'push={"repo":"repo","remote":"origin","ref":"refs/heads/feature/fix","default_ref":"refs/heads/main"}',
+            "--target", 'pr={"repo":"repo","head":"feature/fix","base":"main","draft":true}',
             "--revision", revision,
             "--evidence", "Confidence high; lite suite and reviews clean",
         ])
@@ -793,6 +894,102 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(route["next"], "merge")
         self.assertEqual([item["action"] for item in route["gate_c_batch"]], ["commit", "push", "pr"])
         self.assertEqual(route["validation_errors"], [])
+
+    def test_short_gate_b_reply_is_bound_to_reviewed_artifacts(self):
+        self.run_cmd(["seed", str(self.run_dir), "--slug", "approval", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,yes",
+                      "--ideation-confirmed", "Require authentication"])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done",
+                            "03a-design-review-log.md": "clean"})
+        command = ["gate-b", str(self.run_dir), "--tier", "blocking"]
+        prepare = [*command, "--request", "Approve the reviewed sign-in design?"]
+        request_id = self.run_cmd(prepare)["request_id"]
+        self.assertEqual(self.run_cmd(prepare)["request_id"], request_id)
+        self.assertEqual(next_step.evaluate(self.run_dir)["approval_request"]["id"], request_id)
+        reply = [*command, "--request-id", request_id, "--quote", "yes"]
+        design = self.run_dir / "03-design.md"
+        design.write_text("**Result:** done\nUpdated design\n")
+        with self.assertRaisesRegex(SystemExit, "scope changed"):
+            self.run_cmd(reply)
+        request_id = self.run_cmd(prepare)["request_id"]
+        self.run_cmd([*command, "--request-id", request_id, "--quote", "yes"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+        self.assertIn('"reply": "yes"', (self.run_dir / "00-run.md").read_text())
+        design.write_text("**Result:** done\nNew scope\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+
+    def test_finish_api_db_validates_both_receipts_in_one_snapshot(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs" / "workflow" / "batch"
+        self.run_cmd(["seed", str(workflow), "--slug", "batch", "--mode", "full"])
+        card = workflow / "00-run.md"
+        source = self.run_dir / "source.txt"
+        source.write_text("original\n")
+        stages = "api-contract-review,db-design-review"
+        self.run_cmd(["parallel", str(workflow), "--set", stages])
+        inputs = self.run_cmd(["review-inputs", str(workflow)])["review_inputs"]
+        verdicts = ["03a-api-contract-review.md", "03a-db-design-review.md"]
+        for name in verdicts:
+            (workflow / name).write_text("**Result:** clean\n")
+        command = ["finish", str(workflow), "--stage", "api|db", "--parallel-done", stages,
+                   "--review-inputs", inputs]
+        with patch.object(card_ops, "worktree_entries", wraps=card_ops.worktree_entries) as entries:
+            self.run_cmd(command)
+        self.assertEqual(entries.call_count, 1)
+        lines = card_ops.read_lines(card)
+        self.assertEqual(card_ops.get_field(lines, "Pending parallel"), "none")
+        for name in verdicts:
+            self.assertTrue(card_ops.get_field(lines, f"Reviewed {pathlib.Path(name).stem}").startswith(inputs))
+        self.run_cmd(["parallel", str(workflow), "--set", stages])
+        source.write_text("changed\n")
+        self.run_cmd(command)
+        self.assertTrue(all(card_ops.read_first_result(workflow / name) == "pending" for name in verdicts))
+
+    def test_gate_c_short_reply_and_pr_endpoint_are_durable(self):
+        self.run_cmd(["seed", str(self.run_dir), "--slug", "pr-only", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,no"])
+        revision = "tree:pr-only"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        updated = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        (self.run_dir / "05-review-log.md").write_text("## Adversarial\n**Result:** clean\n## Quality\n**Result:** clean\n")
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        target = {"repo": "example/project", "head": "feature/pr-only", "base": "main", "draft": False}
+        common = ["gate-c", str(self.run_dir), "--actions", "pr", "--revision", revision, "--finish-at", "pr"]
+        command = [*common, "--target", f"pr={json.dumps(target)}"]
+        request_id = self.run_cmd([*command, "--request", "Open the feature/pr-only PR into main and stop?"])["request_id"]
+        self.assertEqual(next_step.evaluate(self.run_dir)["approval_request"]["id"], request_id)
+        reply = ["--request-id", request_id, "--quote", "Yes."]
+        with self.assertRaisesRegex(SystemExit, "scope changed"):
+            self.run_cmd([*common, "--target", f"pr={json.dumps({**target, 'base': 'release'})}", *reply])
+        self.run_cmd([*command, *reply])
+        attempt = self.run_cmd(["gate-c-start", str(self.run_dir), "--action", "pr",
+                                "--revision", revision, "--target", json.dumps(target)])["attempt"]
+        result = self.run_cmd(["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
+                               "--result", "success", "--evidence", "PR #8", "--route"])
+        self.assertEqual(result["route"]["next"], "Stop")
+        self.assertEqual(next_step.evaluate(self.run_dir)["reason"], "Status is 'done'")
+
+    def test_git_commit_revision_requires_current_clean_worktree(self):
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.run_dir), *args], check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "--quiet")
+        workflow = self.run_dir / ".my-docs" / "workflow" / "run"
+        workflow.mkdir(parents=True)
+        source = self.run_dir / "test.txt"
+        source.write_text("tested\n")
+        git("add", "test.txt")
+        git("-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", "test")
+        revision = git("rev-parse", "HEAD")
+        self.run_cmd(["seed", str(workflow), "--slug", "revision", "--mode", "simple", "--profile", "lite"])
+        verify = ["verify", str(workflow), "--result", "pass", "--revision"]
+        self.run_cmd([*verify, revision])
+        source.write_text("changed\n")
+        with self.assertRaisesRegex(SystemExit, "Working tree differs"):
+            self.run_cmd([*verify, revision])
+        with self.assertRaisesRegex(SystemExit, "Unsupported tested revision"):
+            self.run_cmd([*verify, "unresolved-revision"])
 
 
 if __name__ == "__main__":

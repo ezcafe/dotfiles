@@ -22,10 +22,13 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from _card_lib import (
+    DESIGN_REVIEW_INPUTS,
+    ISOLATED_DESIGN_REVIEWS,
     append_run_log,
     build_prompt_payload,
     first_result as read_first_result,
     format_prompt_block,
+    gate_b_design_revision,
     get_field,
     has_note,
     is_valid_stage,
@@ -178,6 +181,7 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         raise SystemExit("--has must be 4 comma-separated values from yes|no|unknown (ui,api,db,auth)")
 
     slug = require_single_line(args.slug, "--slug")
+    profile = args.profile or ("lite" if args.mode == "simple" else "full")
     ideation_quote = (
         require_single_line(args.ideation_confirmed, "--ideation-confirmed") if args.ideation_confirmed else None
     )
@@ -195,7 +199,7 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         "## Core",
         f"- **Slug:** {slug}",
         f"- **Mode:** {args.mode}",
-        f"- **Review profile:** {args.profile}",
+        f"- **Review profile:** {profile}",
         f"- **Has UI / API / DB / auth/PII/schema:** {' | '.join(has_parts)}",
         "- **Status:** running",
         "- **Last stage:** step-0",
@@ -346,13 +350,29 @@ def cmd_backloop(args: argparse.Namespace) -> dict:
 def cmd_design_update_done(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     gen = int(get_field(lines, "Gate B settle gen") or "0")
+    delta = require_single_line(args.delta, "--delta") if args.delta is not None else None
+    if delta and len(delta) > 400:
+        raise SystemExit("--delta must fit in 400 characters; cite section and test IDs")
+    retained = []
+    isolated_receipts = {
+        name: receipt for name in ISOLATED_DESIGN_REVIEWS.values()
+        if (receipt := get_field(lines, f"Reviewed {pathlib.Path(name).stem}")) not in {None, "none"}
+    }
+    review_inputs = design_review_fingerprint(args.run_dir, lines) if isolated_receipts else None
     for p in args.run_dir.glob("03a*.md"):
+        if (
+            review_inputs and p.name in isolated_receipts and read_first_result(p) == "clean"
+            and isolated_receipts[p.name] == design_review_receipt(p, review_inputs)
+        ):
+            retained.append(p.name)
+            continue
         reset_result_in_file(p, "pending")
     reset_result_in_file(args.run_dir / "04a-tdd-test-review.md", "pending")
     lines = set_field(lines, "Backloop auto evidence", "none")
+    lines = set_field(lines, "Design delta", f"gen:{gen} — {delta}" if delta else "none", section="## Runtime")
     lines = append_run_log(lines, f"design-update — settle-gen:{gen}")
     write_lines(card, lines)
-    return {"ok": True, "action": "design-update-done", "gen": gen}
+    return {"ok": True, "action": "design-update-done", "gen": gen, "retained": sorted(retained)}
 
 
 def cmd_stale(args: argparse.Namespace) -> dict:
@@ -390,7 +410,14 @@ def cmd_verify(args: argparse.Namespace) -> dict:
         revision = (args.revision or "").strip()
         if not revision or revision.lower() == "none" or len(revision.splitlines()) != 1:
             raise SystemExit("Verify pass requires --revision with the tested commit or content fingerprint")
-        require_current_revision(args, revision)
+        if args.scope_compare:
+            comparison = compare_saved_scope(args, lines, args.scope_compare)
+            if comparison["head_changed"] or comparison["out_of_scope"]:
+                raise SystemExit(f"Verify scope changed: {json.dumps(comparison)}")
+            if comparison["revision"] != revision:
+                raise SystemExit("Working tree differs from the tested revision; refresh verification and evidence")
+        else:
+            require_current_revision(args, revision)
         ts = now_iso()
         lines = set_field(lines, "Verify attempts", "0", section="## Gates & Verify")
         lines = set_field(lines, "Last Verify", "verify-pass", section="## Gates & Verify")
@@ -417,14 +444,17 @@ def git_output(root: pathlib.Path, *args: str) -> bytes:
     return result.stdout
 
 
-def worktree_revision(root: pathlib.Path, run_dir: pathlib.Path) -> str:
-    digest = hashlib.sha256()
+def scope_path(name: bytes, root: pathlib.Path, run_dir: pathlib.Path) -> bool:
+    rel = pathlib.Path(os.fsdecode(name))
+    return not ((root / rel).is_relative_to(run_dir) or rel.is_relative_to(".my-docs/workflow"))
+
+
+def worktree_entries(root: pathlib.Path, run_dir: pathlib.Path) -> Iterable[tuple[bytes, bytes, bytes]]:
     paths = git_output(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
     for name in sorted(set(paths.split(b"\0")) - {b""}):
-        rel = pathlib.Path(os.fsdecode(name))
-        path = root / rel
-        if path.is_relative_to(run_dir) or rel.is_relative_to(".my-docs/workflow"):
+        if not scope_path(name, root, run_dir):
             continue
+        path = root / os.fsdecode(name)
         try:
             mode = path.lstat().st_mode
         except (FileNotFoundError, NotADirectoryError):
@@ -444,9 +474,58 @@ def worktree_revision(root: pathlib.Path, run_dir: pathlib.Path) -> str:
             kind = b"submodule"
             content = git_output(path, "rev-parse", "HEAD") + worktree_revision(path, run_dir).encode("ascii")
         else:
-            raise SystemExit(f"Cannot identify tested Git state: unsupported file type at {rel}")
+            raise SystemExit(f"Cannot identify tested Git state: unsupported file type at {os.fsdecode(name)}")
+        yield name, kind, content
+
+
+def fingerprint_entries(entries: Iterable[tuple[bytes, bytes, bytes]]) -> str:
+    digest = hashlib.sha256()
+    for name, kind, content in entries:
         digest.update(name + b"\0" + kind + b"\0" + content)
     return "worktree:" + digest.hexdigest()
+
+
+def worktree_revision(root: pathlib.Path, run_dir: pathlib.Path) -> str:
+    return fingerprint_entries(worktree_entries(root, run_dir))
+
+
+def scope_snapshot(root: pathlib.Path, run_dir: pathlib.Path) -> dict:
+    head = os.fsdecode(git_output(root, "rev-parse", "HEAD")).strip()
+    index = {}
+    for entry in git_output(root, "ls-files", "--stage", "-z").split(b"\0"):
+        if entry:
+            metadata, name = entry.split(b"\t", 1)
+            if scope_path(name, root, run_dir):
+                index.setdefault(os.fsdecode(name), []).append(metadata.decode("ascii"))
+    entries = list(worktree_entries(root, run_dir))
+    revision = fingerprint_entries(entries)
+    scope_hash = hashlib.sha256(json.dumps([revision, index], sort_keys=True).encode()).hexdigest()[:16]
+    status = git_output(root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    dirty = sum(scope_path(entry[3:], root, run_dir) for entry in status.split(b"\0") if entry)
+    return {
+        "root": str(root),
+        "head": head,
+        "revision": revision,
+        "label": f"{head} (dirty:{dirty}, rev:{scope_hash})",
+        "index": index,
+        "worktree": {os.fsdecode(name): f"{kind.decode('ascii')}:{content.hex()}" for name, kind, content in entries},
+    }
+
+
+def compare_scope(saved: dict, current: dict, owned: str | None) -> dict:
+    if saved["root"] != current["root"]:
+        raise SystemExit("Scope baseline belongs to a different Git worktree")
+    changed = {}
+    for source in ("index", "worktree"):
+        before, after = saved[source], current[source]
+        changed[source] = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+    allowed = {pathlib.PurePosixPath(name).as_posix() for name in parse_csv_tokens(owned)}
+    outside = sorted((set(changed["index"]) | set(changed["worktree"])) - allowed)
+    return {
+        "ok": True, "action": "scope-compare", "head_changed": saved["head"] != current["head"],
+        "revision": current["revision"],
+        "index_changed": changed["index"], "worktree_changed": changed["worktree"], "out_of_scope": outside,
+    }
 
 
 def discover_repo_root(run_dir: pathlib.Path, explicit_root: pathlib.Path | None = None) -> pathlib.Path:
@@ -462,6 +541,36 @@ def discover_repo_root(run_dir: pathlib.Path, explicit_root: pathlib.Path | None
     raise SystemExit(f"Cannot find a git repository for {run_dir}; pass --repo-root")
 
 
+def design_review_fingerprint(run_dir: pathlib.Path, lines: list[str]) -> str | None:
+    try:
+        root = discover_repo_root(run_dir)
+    except SystemExit:
+        return None
+    digest = hashlib.sha256()
+    for name in ("01-idea.md", "02-analysis.md", *DESIGN_REVIEW_INPUTS):
+        path = run_dir / name
+        digest.update(name.encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest() if path.is_file() else b"missing")
+    context = [
+        get_field(lines, field) for field in (
+            "Slug", "Mode", "Review profile", "Has UI / API / DB / auth/PII/schema",
+            "Gate B settle gen", "Notes", "Provenance", "Author families",
+        )
+    ]
+    digest.update(json.dumps(context).encode())
+    digest.update(worktree_revision(root, run_dir.resolve()).encode("ascii"))
+    return digest.hexdigest()
+
+
+def design_review_receipt(review: pathlib.Path, inputs: str) -> str:
+    return f"{inputs}:{hashlib.sha256(review.read_bytes()).hexdigest()}"
+
+
+def cmd_review_inputs(args: argparse.Namespace) -> dict:
+    _, lines = load_card(args.run_dir)
+    return {"ok": True, "action": "review-inputs", "review_inputs": design_review_fingerprint(args.run_dir, lines)}
+
+
 def cmd_revision(args: argparse.Namespace) -> dict:
     root = discover_repo_root(args.run_dir, getattr(args, "repo_root", None))
     revision = worktree_revision(root, args.run_dir.resolve())
@@ -469,8 +578,20 @@ def cmd_revision(args: argparse.Namespace) -> dict:
 
 
 def require_current_revision(args: argparse.Namespace, revision: str) -> None:
-    if revision.startswith("worktree:") and cmd_revision(args)["revision"] != revision:
-        raise SystemExit("Working tree differs from the tested revision; refresh verification and evidence")
+    if revision.startswith("worktree:"):
+        if cmd_revision(args)["revision"] == revision:
+            return
+    elif re.fullmatch(r"[0-9a-fA-F]{7,64}", revision):
+        run_dir = args.run_dir.resolve()
+        root = discover_repo_root(run_dir, getattr(args, "repo_root", None))
+        tested = git_output(root, "rev-parse", "--verify", f"{revision}^{{commit}}")
+        head = git_output(root, "rev-parse", "HEAD")
+        status = git_output(root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+        if tested == head and not any(scope_path(entry[3:], root, run_dir) for entry in status.split(b"\0") if entry):
+            return
+    else:
+        raise SystemExit("Unsupported tested revision; repeat Verify with the current worktree fingerprint")
+    raise SystemExit("Working tree differs from the tested revision; refresh verification and evidence")
 
 
 def load_router():
@@ -480,13 +601,45 @@ def load_router():
     return router
 
 
+def approval_request(
+    args: argparse.Namespace, card: pathlib.Path, lines: list[str], gate: str, scope: dict,
+) -> tuple[list[str], str | None]:
+    field = f"Gate {gate} request"
+    if args.request is not None:
+        if args.quote is not None:
+            raise SystemExit("Prepare the request before recording a reply")
+        question = require_single_line(args.request, "--request")
+        request = {"id": uuid.uuid4().hex, "question": question, "scope": scope}
+        existing = get_field(lines, field)
+        if existing and existing != "none":
+            previous = json.loads(existing)
+            if previous.get("question") == question and previous.get("scope") == scope:
+                return lines, previous["id"]
+        lines = set_field(lines, field, json.dumps(request), section="## Gates & Verify")
+        write_lines(card, lines)
+        return lines, request["id"]
+    if args.request_id:
+        stored = get_field(lines, field)
+        pending = json.loads(stored) if stored and stored != "none" else None
+        if not pending or pending["id"] != args.request_id or pending["scope"] != scope:
+            raise SystemExit(f"Gate {gate} request or scope changed; prepare a fresh approval request")
+        quote = require_single_line(args.quote or "", "--quote")
+        if not re.fullmatch(r"(?:yes|approve|approved|(?:yes,? )?go ahead)[.!]?", quote, re.IGNORECASE):
+            raise SystemExit("Expected an unqualified affirmative reply to the recorded request")
+        recorded = {**pending, "reply": args.quote}
+        lines = append_run_log(lines, f"Gate {gate} consent · {json.dumps(recorded)}")
+    return set_field(lines, field, "none", section="## Gates & Verify"), None
+
+
 def cmd_gate_b(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     gen = int(get_field(lines, "Gate B settle gen") or "0")
     router = load_router()
     fields, _ = router.parse_card("\n".join(lines))
+    route = router.evaluate(args.run_dir, allow_pending_arm=args.tier == "async")
     if args.tier in {"auto", "async"}:
-        route = router.evaluate(args.run_dir, allow_pending_arm=args.tier == "async")
+        if args.request is not None or args.request_id:
+            raise SystemExit("Only blocking approvals use --request and --request-id")
         if route["validation_errors"] or route["next"] != "gate-b" or route["gate_b_tier"] != "auto":
             raise SystemExit(f"Gate B {args.tier} requires an eligible Gate B route: {route['reason']}")
 
@@ -495,10 +648,17 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
         lines = add_note_token(lines, f"gate-b auto — gen:{gen}")
         lines = append_run_log(lines, f"gate-b auto — gen:{gen}")
     elif args.tier == "blocking":
+        if route["validation_errors"] or route["next"] != "gate-b":
+            raise SystemExit(f"Gate B blocking requires a ready design and test plan: {route['reason']}")
+        revision = gate_b_design_revision(args.run_dir, fields)
+        lines, request_id = approval_request(args, card, lines, "B", {"generation": gen, "revision": revision})
+        if request_id:
+            return {"ok": True, "action": "gate-b-request", "request_id": request_id}
         quote = require_single_line(args.quote or "", "--quote", allow_empty=True)
-        if len(quote) < 12:
-            raise SystemExit("Blocking Gate B requires --quote with at least 12 characters")
+        if not args.request_id and len(quote) < 12:
+            raise SystemExit("Short Gate B replies require a matching --request-id")
         lines = set_field(lines, "Gate B approved", f"yes — gen:{gen}", section="## Gates & Verify")
+        lines = set_field(lines, "Gate B approved revision", revision, section="## Gates & Verify")
         lines = add_provenance(lines, "gate-b-approved", f'user: "{quote}"')
         lines = append_run_log(lines, f"Gate B approved — gen:{gen}")
     elif args.tier == "async":
@@ -530,22 +690,47 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
 
 
 def cmd_prompt(args: argparse.Namespace) -> dict:
-    return build_prompt_payload(args.run_dir, args.next)
+    bundle = ()
+    if args.next == "code-review-phase":
+        route = load_router().evaluate(args.run_dir)
+        if route["next"] == args.next and not route["validation_errors"]:
+            bundle = route.get("bundle", ())
+    return build_prompt_payload(args.run_dir, args.next, bundle=bundle, evidence_refs=args.evidence_ref)
+
+
+def compare_saved_scope(args: argparse.Namespace, lines: list[str], comparison: str) -> dict:
+    snapshots_path = args.run_dir / ".scope-baselines.json"
+    snapshots = json.loads(snapshots_path.read_text(encoding="utf-8")) if snapshots_path.is_file() else {}
+    slot = "Build baseline" if comparison == "build" else "Pre-dispatch baseline"
+    saved = snapshots.get(comparison)
+    if not saved or saved["label"] != get_field(lines, slot):
+        raise SystemExit(f"{slot} has no matching path snapshot; use a recorded pre-dispatch inventory")
+    root = discover_repo_root(args.run_dir, args.repo_root)
+    return compare_scope(saved, scope_snapshot(root, args.run_dir.resolve()), get_field(lines, "Owned files"))
 
 
 def cmd_scope(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
+    snapshots_path = args.run_dir / ".scope-baselines.json"
+    snapshots = json.loads(snapshots_path.read_text(encoding="utf-8")) if snapshots_path.is_file() else {}
+    if args.compare:
+        if args.owned or args.baseline or args.git_baseline:
+            raise SystemExit("Use --compare independently of baseline or scope updates")
+        return compare_saved_scope(args, lines, args.compare)
     owned = require_single_line(args.owned, "--owned") if args.owned else None
     if owned:
         lines = set_field(lines, "Owned files", owned, section="## Runtime")
     baseline = require_single_line(args.baseline, "--baseline") if args.baseline else None
     if args.git_baseline:
         root = discover_repo_root(args.run_dir, getattr(args, "repo_root", None))
-        sha = os.fsdecode(git_output(root, "rev-parse", "HEAD")).strip()
-        st = os.fsdecode(git_output(root, "status", "--porcelain", "-z"))
-        dirty = len([entry for entry in st.split("\0") if entry])
-        wt_hash = worktree_revision(root, args.run_dir.resolve()).split(":", 1)[1][:12]
-        baseline = f"{sha} (dirty:{dirty}, rev:{wt_hash})"
+        snapshot = scope_snapshot(root, args.run_dir.resolve())
+        baseline = snapshot["label"]
+        if not get_field(lines, "Build baseline"):
+            snapshots["build"] = snapshot
+        snapshots["dispatch"] = snapshot
+        write_text_atomic(snapshots_path, json.dumps(snapshots, separators=(",", ":")) + "\n")
+    elif baseline and snapshots.pop("dispatch", None) is not None:
+        write_text_atomic(snapshots_path, json.dumps(snapshots, separators=(",", ":")) + "\n")
     if baseline:
         if not get_field(lines, "Build baseline"):
             lines = set_field(lines, "Build baseline", baseline, section="## Runtime")
@@ -587,23 +772,47 @@ def cmd_lens_plan(args: argparse.Namespace) -> dict:
     return {"ok": True, "action": "lens-plan", "lens_plan": val}
 
 
+def gate_c_target(action: str, value: str, *, structured: bool = False) -> tuple[str, dict | None]:
+    if not value.startswith("{") and not structured:
+        return value, None
+    keys = {
+        "commit": {"repo", "branch", "default_branch"},
+        "push": {"repo", "remote", "ref", "default_ref"},
+        "pr": {"repo", "head", "base", "draft"},
+        "merge": {"repo", "head", "base", "pr"},
+    }[action]
+    try:
+        target = json.loads(value)
+    except ValueError as exc:
+        raise SystemExit(f"Gate C {action} target must be JSON with {', '.join(sorted(keys))}") from exc
+    if not isinstance(target, dict) or target.keys() != keys or any(
+        (not isinstance(item, bool)) if key == "draft" else (
+            not isinstance(item, str) or not item.strip() or any(c in item for c in ("\r", "\n", "\0"))
+        )
+        for key, item in target.items()
+    ):
+        raise SystemExit(f"Gate C {action} target requires {', '.join(sorted(keys))}; draft must be a boolean")
+    return json.dumps(target, sort_keys=True, separators=(",", ":")), target
+
+
 def cmd_gate_c(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     tier = getattr(args, "tier", "blocking") or "blocking"
     actions = [t.lower() for t in parse_csv_tokens(args.actions)]
     router = load_router()
-    if not actions or any(a not in router.GATE_C_ACTIONS for a in actions):
+    if not actions or len(set(actions)) != len(actions) or any(a not in router.GATE_C_ACTIONS for a in actions):
         raise SystemExit("--actions must list one or more of: commit,push,pr,merge")
+    actions = [action for action in router.GATE_C_ACTIONS if action in actions]
+    if args.finish_at and args.finish_at != actions[-1]:
+        raise SystemExit("--finish-at must be the last action in the approved execution order")
     if tier == "auto":
+        if args.request is not None or args.request_id:
+            raise SystemExit("Only blocking approvals use --request and --request-id")
         if "merge" in actions:
             raise SystemExit("Auto Gate C never allows 'merge'; use --tier blocking with --quote")
         evidence = require_single_line(args.evidence or "", "--evidence", allow_empty=True)
         if not evidence:
             raise SystemExit("Auto Gate C requires --evidence summarizing confidence and checks")
-    else:
-        quote = require_single_line(args.quote or "", "--quote", allow_empty=True)
-        if len(quote) < 12:
-            raise SystemExit("Gate C requires --quote with at least 12 characters on one line")
     targets = {}
     for item in args.target:
         action, _, target = item.partition("=")
@@ -611,11 +820,19 @@ def cmd_gate_c(args: argparse.Namespace) -> dict:
         target = target.strip()
         if action not in actions or action in targets or not target or len(target.splitlines()) != 1:
             raise SystemExit("Supply one --target action=value for each approved action")
-        targets[action] = target
+        canonical, observed = gate_c_target(action, target, structured=tier == "auto" or bool(args.request or args.request_id))
+        if tier == "auto" and (
+            (action == "pr" and (not observed["draft"] or observed["head"] == observed["base"]))
+            or (action == "commit" and observed["branch"] == observed["default_branch"])
+            or (action == "push" and (
+                not all(observed[key].startswith("refs/heads/") for key in ("ref", "default_ref"))
+                or observed["ref"] == observed["default_ref"]
+            ))
+        ):
+            raise SystemExit("Auto Gate C requires a feature branch and a draft PR when opening a PR")
+        targets[action] = canonical
     if set(targets) != set(actions):
         raise SystemExit("Supply one --target action=value for each approved action")
-    if tier == "auto" and "pr" in targets and "draft" not in targets["pr"].lower():
-        raise SystemExit("Auto Gate C only allows draft PRs (include 'draft' in the pr --target)")
     route = router.evaluate(args.run_dir, allow_gate_c_approval=True)
     if route["validation_errors"] or route["next"] not in {"gate-c", "merge"}:
         raise SystemExit(f"Gate C approval requires current verification, tests, and reviews: {route['reason']}")
@@ -629,6 +846,14 @@ def cmd_gate_c(args: argparse.Namespace) -> dict:
     if args.revision != revision:
         raise SystemExit("Gate C approval revision must match Last verify revision")
     require_current_revision(args, revision)
+    if tier == "blocking":
+        scope = {"revision": revision, "targets": targets, "finish_at": args.finish_at}
+        lines, request_id = approval_request(args, card, lines, "C", scope)
+        if request_id:
+            return {"ok": True, "action": "gate-c-request", "request_id": request_id}
+        quote = require_single_line(args.quote or "", "--quote", allow_empty=True)
+        if not args.request_id and len(quote) < 12:
+            raise SystemExit("Short Gate C replies require a matching --request-id")
     prior = router.gate_c_ledger(fields) if fields.get("gate c revision") == revision else {}
     ledger = {action: entry for action, entry in prior.items() if entry["state"] == "success"}
     for action, target in targets.items():
@@ -637,6 +862,8 @@ def cmd_gate_c(args: argparse.Namespace) -> dict:
     val = join_csv_tokens(actions)
     lines = set_field(lines, "Gate C approved", val, section="## Gates & Verify")
     lines = set_field(lines, "Gate C revision", revision, section="## Gates & Verify")
+    lines = set_field(lines, "Gate C tier", tier, section="## Gates & Verify")
+    lines = set_field(lines, "Gate C finish at", args.finish_at or "none", section="## Gates & Verify")
     lines = set_field(lines, "Gate C execution", json.dumps(ledger), section="## Gates & Verify")
     if tier == "auto":
         lines = add_provenance(lines, "gate-c-auto", f"evidence: {evidence}")
@@ -644,7 +871,8 @@ def cmd_gate_c(args: argparse.Namespace) -> dict:
     else:
         lines = add_provenance(lines, "gate-c-approved", f'user: "{quote}"')
         log_detail = json.dumps(quote)
-    status = "running" if any(entry["state"] == "pending" for entry in ledger.values()) else "paused"
+    pending = any(entry["state"] == "pending" for entry in ledger.values())
+    status = "running" if pending else "done" if args.finish_at else "paused"
     lines = set_field(lines, "Status", status, section="## Core")
     lines = set_field(lines, "Last stage", "gate-c", section="## Core")
     lines = append_run_log(lines, f"Gate C {tier} · {revision} · {json.dumps(targets)} · {log_detail}")
@@ -658,7 +886,8 @@ def cmd_gate_c_start(args: argparse.Namespace) -> dict:
     route = router.evaluate(args.run_dir)
     if route["validation_errors"] or route.get("gate_c_action") != args.action:
         raise SystemExit(f"Gate C action is not ready: {route['reason']}")
-    if args.target != route["gate_c_target"] or args.revision != route["gate_c_revision"]:
+    observed, _ = gate_c_target(args.action, args.target, structured=route["gate_c_target"].startswith("{"))
+    if observed != route["gate_c_target"] or args.revision != route["gate_c_revision"]:
         raise SystemExit("Observed Gate C target or revision changed; obtain fresh approval")
     require_current_revision(args, args.revision)
     fields, _ = router.parse_card("\n".join(lines))
@@ -666,9 +895,9 @@ def cmd_gate_c_start(args: argparse.Namespace) -> dict:
     attempt = uuid.uuid4().hex
     ledger[args.action].update(state="running", attempt=attempt)
     lines = set_field(lines, "Gate C execution", json.dumps(ledger), section="## Gates & Verify")
-    lines = append_run_log(lines, f"Gate C started · {args.action} · {json.dumps(args.target)}")
+    lines = append_run_log(lines, f"Gate C started · {args.action} · {json.dumps(observed)}")
     write_lines(card, lines)
-    return {"ok": True, "action": "gate-c-start", "dispatch": args.action, "target": args.target,
+    return {"ok": True, "action": "gate-c-start", "dispatch": args.action, "target": observed,
             "revision": args.revision, "attempt": attempt}
 
 
@@ -689,14 +918,20 @@ def cmd_gate_c_result(args: argparse.Namespace) -> dict:
         entry.update(state="pending", evidence=evidence)
     lines = set_field(lines, "Gate C execution", json.dumps(ledger), section="## Gates & Verify")
     if args.result == "success":
-        if args.action == "merge":
+        if args.action == "merge" or (
+            args.action == fields.get("gate c finish at")
+            and all(item["state"] == "success" for item in ledger.values())
+        ):
             lines = set_field(lines, "Status", "done", section="## Core")
             lines = set_field(lines, "Last stage", "merge", section="## Core")
         elif all(item["state"] == "success" for item in ledger.values()):
             lines = set_field(lines, "Status", "paused", section="## Core")
     lines = append_run_log(lines, f"Gate C result · {args.action} · {args.result} · {json.dumps(evidence)}")
     write_lines(card, lines)
-    return {"ok": True, "action": "gate-c-result", "recorded": args.action, "result": args.result}
+    out = {"ok": True, "action": "gate-c-result", "recorded": args.action, "result": args.result}
+    if args.route:
+        out["route"] = router.evaluate(args.run_dir)
+    return out
 
 
 def record_idea_reply(run_dir: pathlib.Path, playback: int, quote: str) -> str:
@@ -827,6 +1062,32 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     stage = require_single_line(args.stage, "--stage")
     if not is_valid_stage(stage):
         raise SystemExit(f"Unknown --stage '{stage}' (expected a valid stage ID from SKILL_MAP, lens-<id>, or step-0)")
+    review_stages = tuple(ISOLATED_DESIGN_REVIEWS) if stage == "api|db" else (stage,) if stage in ISOLATED_DESIGN_REVIEWS else ()
+    if args.review_inputs is not None and not review_stages:
+        raise SystemExit("--review-inputs is only valid for isolated API/DB review stages")
+    if stage == "api|db" and (
+        not args.review_inputs or not set(review_stages) <= set(parse_csv_tokens(get_field(lines, "Pending parallel")))
+        or set(parse_csv_tokens(args.parallel_done)) != set(review_stages)
+    ):
+        raise SystemExit("Finishing api|db together requires both pending stages, --parallel-done and their shared --review-inputs")
+    stale_reviews = []
+    review_inputs_match = not args.review_inputs or design_review_fingerprint(args.run_dir, lines) == args.review_inputs
+    for review_stage in review_stages:
+        isolated = args.run_dir / ISOLATED_DESIGN_REVIEWS[review_stage]
+        if stage == "api|db" and read_first_result(isolated) not in {"clean", "needs update"}:
+            raise SystemExit(f"Finishing api|db together requires an observed verdict in {isolated.name}")
+        receipt = "none"
+        if args.review_inputs:
+            if not review_inputs_match:
+                stale_reviews.append(isolated)
+            elif read_first_result(isolated) == "clean":
+                receipt = design_review_receipt(isolated, args.review_inputs)
+        lines = set_field(lines, f"Reviewed {isolated.stem}", receipt, section="## Runtime")
+    if stage == "fix-tdd-plan":
+        router = load_router()
+        review = args.run_dir / "04a-tdd-test-review.md"
+        if read_first_result(review) != "needs more tests" or not router.has_planned_tests(args.run_dir / "04-tasks.md"):
+            raise SystemExit("Finishing fix-tdd-plan requires open TDD findings and a revised plan with named tests")
     if args.backloop_evidence is not None:
         router = load_router()
         fields, _ = router.parse_card("\n".join(lines))
@@ -834,7 +1095,7 @@ def cmd_finish(args: argparse.Namespace) -> dict:
         evidence = args.backloop_evidence.strip()
         if (
             not evidence or "\n" in evidence or "\r" in evidence
-            or stage != review_stage or "design-backloop" not in router.active_stale_flags(fields)
+            or stage not in {review_stage, "design-review-bundled"} or "design-backloop" not in router.active_stale_flags(fields)
             or router.first_result(args.run_dir / "03a-design-review-log.md") != "clean"
         ):
             raise SystemExit("Backloop auto evidence requires one evidence line and a clean backloop design review")
@@ -847,8 +1108,12 @@ def cmd_finish(args: argparse.Namespace) -> dict:
         if args.status == "done":
             router = load_router()
             fields, _ = router.parse_card("\n".join(lines))
-            if stage != "merge" or router.gate_c_ledger(fields).get("merge", {}).get("state") != "success":
-                raise SystemExit("Status 'done' requires a successful Gate C merge receipt")
+            ledger = router.gate_c_ledger(fields)
+            endpoint = fields.get("gate c finish at", "none")
+            if endpoint == "none":
+                endpoint = "merge"
+            if stage != "merge" or ledger.get(endpoint, {}).get("state") != "success":
+                raise SystemExit("Status 'done' requires a successful Gate C receipt for the requested endpoint")
         lines = set_field(lines, "Status", args.status, section="## Core")
     if args.author_design or args.author_code:
         lines = update_author_families(lines, args.author_design, args.author_code)
@@ -899,9 +1164,17 @@ def cmd_finish(args: argparse.Namespace) -> dict:
         lines = set_field(lines, "Round", str(rnd), section="## Runtime")
     merged_synced = sync_merged_from_lenses(args.run_dir, lines) if (args.sync_merged or stage.startswith("lens-")) else None
     log_msg = require_single_line(args.log, "--log") if args.log else f"{stage} · done"
+    if stale_reviews:
+        for review in stale_reviews:
+            reset_result_in_file(review, "pending")
+        log_msg = f"{stage} · inputs changed after dispatch; review pending"
     lines = append_run_log(lines, log_msg)
+    if stage == "fix-tdd-plan":
+        reset_result_in_file(review, "pending")
     write_lines(card, lines)
     out = {"ok": True, "action": "finish", "stage": stage}
+    if stale_reviews:
+        out["stale_review"] = ",".join(review.name for review in stale_reviews)
     if merged_synced:
         out["merged"] = merged_synced
     if getattr(args, "route", False):
@@ -909,7 +1182,7 @@ def cmd_finish(args: argparse.Namespace) -> dict:
         route = router.evaluate(args.run_dir)
         out["route"] = route
         if not route.get("validation_errors") and route.get("skill") not in {None, "none", "parent-inline"}:
-            out["prompt"] = format_prompt_block(build_prompt_payload(args.run_dir, route["next"]))
+            out["prompt"] = router.load_prompt_block(args.run_dir, route["next"], bundle=route.get("bundle", ()))
     return out
 
 
@@ -940,7 +1213,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("run_dir", type=pathlib.Path)
     s.add_argument("--slug", required=True)
     s.add_argument("--mode", required=True, choices=("simple", "full"))
-    s.add_argument("--profile", required=True, choices=("full", "lite", "skip-review"))
+    s.add_argument("--profile", choices=("full", "lite", "skip-review"), help="Defaults to lite for simple and full for full mode")
     s.add_argument("--has", default="unknown,unknown,unknown,unknown", help="ui,api,db,auth")
     s.add_argument("--ideation-confirmed", default=None)
     s.add_argument("--next", default=None)
@@ -967,7 +1240,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     du = sub.add_parser("design-update-done", help="Record design-update settle-gen and reset 03a*")
     du.add_argument("run_dir", type=pathlib.Path)
+    du.add_argument("--delta", help="Finding IDs, changed sections, affected dependencies and test IDs")
     du.set_defaults(func=cmd_design_update_done)
+
+    ri = sub.add_parser("review-inputs", help="Fingerprint isolated design-review inputs before dispatch")
+    ri.add_argument("run_dir", type=pathlib.Path)
+    ri.set_defaults(func=cmd_review_inputs)
 
     st = sub.add_parser("stale", help="Set or clear design-stale / review-stale / test-stale and reset 05*/06")
     st.add_argument("run_dir", type=pathlib.Path)
@@ -982,6 +1260,8 @@ def build_parser() -> argparse.ArgumentParser:
     vf.add_argument("run_dir", type=pathlib.Path)
     vf.add_argument("--result", required=True, choices=("pass", "fail"))
     vf.add_argument("--revision", help="Git commit or content fingerprint observed during Verify (required on pass)")
+    vf.add_argument("--scope-compare", choices=("dispatch", "build"), help="Verify scope and revision using the same live snapshot")
+    vf.add_argument("--repo-root", type=pathlib.Path)
     vf.set_defaults(func=cmd_verify)
 
     revision = sub.add_parser("revision", help="Fingerprint the tested Git worktree without changing the index")
@@ -993,6 +1273,9 @@ def build_parser() -> argparse.ArgumentParser:
     gb.add_argument("run_dir", type=pathlib.Path)
     gb.add_argument("--tier", required=True, choices=("auto", "blocking", "async"))
     gb.add_argument("--quote", default=None)
+    gb_request = gb.add_mutually_exclusive_group()
+    gb_request.add_argument("--request", help="Persist the exact question before asking the user")
+    gb_request.add_argument("--request-id", help="Record an unqualified affirmative reply to this request")
     gb.set_defaults(func=cmd_gate_b)
 
     pl = sub.add_parser("parallel", help="Manage Pending parallel items")
@@ -1005,6 +1288,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("prompt", help="Emit compact subagent handoff snapshot from 00-run.md")
     pr.add_argument("run_dir", type=pathlib.Path)
     pr.add_argument("--next", required=True, help="Expected Next stage id")
+    pr.add_argument("--evidence-ref", action="append", default=[], help="Relevant ID=<artifact>#<section>, repeat as needed")
     pr.set_defaults(func=cmd_prompt)
 
     sc = sub.add_parser("scope", help="Record Owned files and Pre-dispatch baseline")
@@ -1012,6 +1296,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--owned", default=None)
     sc.add_argument("--baseline", default=None)
     sc.add_argument("--git-baseline", action="store_true")
+    sc.add_argument("--compare", choices=("dispatch", "build"), help="Compare paths against a saved baseline")
     sc.add_argument("--repo-root", type=pathlib.Path, default=None, help="Explicit repository root for --git-baseline")
     sc.set_defaults(func=cmd_scope)
 
@@ -1030,6 +1315,11 @@ def build_parser() -> argparse.ArgumentParser:
     gc.add_argument("--evidence", default=None, help="Confidence/risk evidence (required for --tier auto)")
     gc.add_argument("--target", action="append", default=[], help="Approved action=target, repeat for each action")
     gc.add_argument("--revision", required=True, help="Approved revision or content fingerprint from Verify")
+    gc.add_argument("--repo-root", type=pathlib.Path)
+    gc.add_argument("--finish-at", choices=("commit", "push", "pr", "merge"), help="Requested terminal delivery action")
+    gc_request = gc.add_mutually_exclusive_group()
+    gc_request.add_argument("--request", help="Persist the exact question before asking the user")
+    gc_request.add_argument("--request-id", help="Record an unqualified affirmative reply to this request")
     gc.set_defaults(func=cmd_gate_c)
 
     gs = sub.add_parser("gate-c-start", help="Record an approved action as in flight before dispatch")
@@ -1037,6 +1327,7 @@ def build_parser() -> argparse.ArgumentParser:
     gs.add_argument("--action", choices=("commit", "push", "pr", "merge"), required=True)
     gs.add_argument("--target", required=True, help="Observed target immediately before dispatch")
     gs.add_argument("--revision", required=True, help="Observed revision or content fingerprint")
+    gs.add_argument("--repo-root", type=pathlib.Path)
     gs.set_defaults(func=cmd_gate_c_start)
 
     gr = sub.add_parser("gate-c-result", help="Record success or confirmed non-execution after inspecting the target")
@@ -1045,6 +1336,7 @@ def build_parser() -> argparse.ArgumentParser:
     gr.add_argument("--attempt", required=True)
     gr.add_argument("--result", choices=("success", "not-run"), required=True)
     gr.add_argument("--evidence", required=True, help="Commit ID, remote ref, PR URL, merge commit, or proof of non-execution")
+    gr.add_argument("--route", action="store_true", help="Return the next action or completion")
     gr.set_defaults(func=cmd_gate_c_result)
 
     nt = sub.add_parser("note", help="Add or remove canonical Notes + Provenance pair")
@@ -1068,6 +1360,7 @@ def build_parser() -> argparse.ArgumentParser:
     fn.add_argument("--author-design", default=None)
     fn.add_argument("--author-code", default=None)
     fn.add_argument("--parallel-done", default=None)
+    fn.add_argument("--review-inputs", help="Fingerprint from review-inputs at dispatch")
     fn.add_argument("--clear-design-stale", action="store_true")
     fn.add_argument("--clear-review-stale", action="store_true")
     fn.add_argument("--clear-test-stale", action="store_true")

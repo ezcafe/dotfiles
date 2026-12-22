@@ -3,7 +3,11 @@
 **Result:** pending | done
 **Confidence:** high | medium | low — <1-line reason>
 
+For `full` + `lite`, add `**Design review scope:** bundled` only for a small, non-breaking API contract or additive DB change whose callers, schema effects and checks can be reviewed together. Cite the scope evidence. Multi-endpoint, schema-heavy, auth, security-sensitive, or unresolved changes use isolated reviews.
+
 For Mode `simple`, when one approach solves the request and there is no material trade-off, use `## Recommendation` for a few lines covering the chosen change, preserved behavior, and concrete verification. Add `Option B` only for a materially different choice. Keep the relevant test seams, trust boundaries, and `Has` evidence in either mode. For Mode `full`, use the detailed options below and explain their trade-offs with concrete examples.
+
+For complex changes, use small named sections for current contracts, state transitions, and failure behavior. Cite existing symbols and planned check IDs. Keep code examples to the smallest excerpt that makes the design verifiable. Update those sections in place as findings land.
 
 ## Necessity & reuse check
 

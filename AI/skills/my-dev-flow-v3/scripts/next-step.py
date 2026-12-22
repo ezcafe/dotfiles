@@ -25,9 +25,11 @@ from _card_lib import (
     VALID_STATUSES,
     build_prompt_payload,
     clean_token,
+    design_confidence,
     field_in_file,
     first_result,
     format_prompt_block,
+    gate_b_design_revision,
     gate_c_ledger,
     has_note,
     has_provenance,
@@ -126,7 +128,7 @@ def is_paused_wait(fields: dict[str, str], *, allow_gate_c_approval: bool = Fals
     if any(tok in armed for tok in ("async", "pending", "waiting")) and not armed.startswith("yes"):
         return True
     gate_c = parse_tokens(fields.get("gate c approved", ""))
-    if not allow_gate_c_approval and gate_c and "merge" not in gate_c:
+    if not allow_gate_c_approval and gate_c and "merge" not in gate_c and fields.get("gate c request", "none") == "none":
         return True
     note_tokens = parse_tokens(fields.get("notes", ""))
     if any(tok.startswith(("waiting —", "waiting -")) for tok in note_tokens):
@@ -212,8 +214,23 @@ def validate_invariants(
         ledger = gate_c_ledger(fields)
         if ledger and (not gate_c <= ledger.keys() or fields.get("gate c revision", "none") in {"", "none"}):
             errors.append("Gate C execution requires a target for each approved action and a revision")
+        endpoint = fields.get("gate c finish at", "none")
+        if endpoint != "none" and (
+            endpoint not in gate_c or endpoint != next((action for action in reversed(GATE_C_ACTIONS) if action in gate_c), None)
+            or (status == "done" and ledger.get(endpoint, {}).get("state") != "success")
+        ):
+            errors.append("Gate C finish endpoint requires a matching final approved action and receipt on completion")
     except ValueError:
         errors.append("Invalid Gate C execution ledger")
+    for gate in ("b", "c"):
+        raw = fields.get(f"gate {gate} request", "none")
+        if raw != "none":
+            try:
+                request = json.loads(raw)
+                if not isinstance(request, dict) or not request.get("id") or not request.get("question") or not isinstance(request.get("scope"), dict):
+                    raise ValueError
+            except ValueError:
+                errors.append(f"Invalid Gate {gate.upper()} approval request")
 
     note_prov_pairs = [
         ("ideation-confirmed", ("ideation-confirmed",), "ideation-confirmed"),
@@ -424,12 +441,25 @@ def evaluate(run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_ga
     tiny = has_note(fields, "tiny-contract-tweak") and has_provenance(fields, "tiny-contract-tweak")
 
     if phase == "pre-build":
-        return eval_pre_build(
+        route = eval_pre_build(
             run_dir, fields, run_log, mode, has, stale, eff_gen, eff_attempts, tiny, warnings, validation_errors
         )
-    return eval_post_build(
-        run_dir, fields, run_log, mode, profile, has, stale, eff_attempts, tiny, warnings, validation_errors
-    )
+    else:
+        route = eval_post_build(
+            run_dir, fields, run_log, mode, profile, has, stale, eff_attempts, tiny, warnings, validation_errors
+        )
+    if route["next"] in {"gate-b", "gate-c"} and not validation_errors:
+        gate = route["next"][-1]
+        raw = fields.get(f"gate {gate} request", "none")
+        if raw != "none":
+            request = json.loads(raw)
+            expected = (
+                {"generation": eff_gen, "revision": gate_b_design_revision(run_dir, fields)}
+                if gate == "b" else {"revision": fields.get("last verify revision")}
+            )
+            if all(request["scope"].get(key) == value for key, value in expected.items()):
+                route["approval_request"] = request
+    return route
 
 
 def eval_pre_build(
@@ -446,7 +476,7 @@ def eval_pre_build(
     validation_errors: list[str],
 ) -> dict[str, Any]:
     backloop = "design-backloop" in stale
-    confidence = fields.get("confidence", "").strip().lower()
+    confidence = design_confidence(run_dir, fields.get("confidence", ""))
     reuse_auth = has_note(fields, "reuse-existing-auth") and has_provenance(fields, "reuse-existing-auth")
     auth_blocks = has["auth"] == "unknown" or (has["auth"] == "yes" and not (reuse_auth and confidence != "low"))
     gate_b_blocking = (
@@ -535,6 +565,17 @@ def eval_pre_build(
     api_paid = (not api_req) or (api_03a == "clean")
     db_paid = (not db_req) or (db_03a == "clean")
     design_clean = (overall_03a == "clean") and api_paid and db_paid
+    bundled_review = (
+        design_present
+        and mode == "full"
+        and fields.get("review profile") == "lite"
+        and has["auth"] == "no"
+        and "unknown" not in has.values()
+        and not gate_b_blocking
+        and not has_note(fields, "operational-security")
+        and field_in_file(run_dir / "03-design.md", "Design review scope") == "bundled"
+        and field_in_file(run_dir / "03a-design-review-log.md", "Review scope") != "isolated"
+    )
 
     backloop_tag = f"design-update — settle-gen:{settle_gen}"
     backloop_tag_ascii = f"design-update - settle-gen:{settle_gen}"
@@ -548,6 +589,8 @@ def eval_pre_build(
             return res("design-update", "design-backloop active and design-update is unpaid")
         if mode == "simple":
             return res("design-verify-phase", "design-backloop rewrite paid; verify design in Mode simple")
+        if bundled_review and not (api_paid and db_paid):
+            return res("design-review-bundled", "Review revised design and required API/DB scopes together")
         if (not api_paid) and (not db_paid):
             return res("api|db", "design-backloop rewrite paid; both Isolated API and DB reviews unpaid")
         if not api_paid:
@@ -574,6 +617,8 @@ def eval_pre_build(
 
     # Row 17: Mode full + Isolated unpaid
     if mode == "full" and design_present and ((not api_paid) or (not db_paid)):
+        if bundled_review:
+            return res("design-review-bundled", "Review design and required API/DB scopes together")
         if (not api_paid) and (not db_paid):
             return res("api|db", "Both API contract and DB design reviews are required and unpaid")
         if not api_paid:
@@ -590,9 +635,11 @@ def eval_pre_build(
         fields, "04a-skipped"
     )
     res_04a = first_result(run_dir / "04a-tdd-test-review.md")
-    ok_04a = (not planned_tests) or skip_04a or (res_04a == "clean")
+    ok_04a = skip_04a or res_04a == "clean" or (not planned_tests and res_04a != "needs more tests")
     if design_clean and not ok_04a:
-        return res("tdd-review", "04-tasks.md has Planned tests and 04a-tdd-test-review.md is unpaid/dirty")
+        if res_04a == "needs more tests":
+            return res("fix-tdd-plan", "04a-tdd-test-review.md requests changes to the planned tests")
+        return res("tdd-review", "04-tasks.md has Planned tests and 04a-tdd-test-review.md is unpaid")
 
     # Gate B checks (Rows 20-23)
     if backloop:
@@ -600,7 +647,14 @@ def eval_pre_build(
         current_evidence = re.fullmatch(rf"gen:{settle_gen} — \S.*", evidence)
         if not current_evidence or "unknown" in has.values() or (planned_tests and res_04a != "clean"):
             gate_b_tier = "blocking"
-    settled = is_gate_b_settled(fields, run_log, settle_gen, allow_auto=gate_b_tier == "auto")
+    approval_revision = fields.get("gate b approved revision", "")
+    if fields.get("gate b approved", "").startswith("yes") and approval_revision and (
+        approval_revision != gate_b_design_revision(run_dir, fields)
+    ):
+        gate_b_tier = "blocking"
+        settled = False
+    else:
+        settled = is_gate_b_settled(fields, run_log, settle_gen, allow_auto=gate_b_tier == "auto")
     if design_clean and ok_04a and not settled:
         return res("gate-b", f"Design clean and 04a ok; Gate B not settled for gen:{settle_gen}")
 
@@ -768,7 +822,12 @@ def eval_post_build(
                     "review-stale is still active after code-review-phase while 05-review-log.md was never reset to pending",
                     ["unreset review-stale"],
                 )
-        return res("code-review-phase", "Profile lite code-review-phase is unpaid or review-stale is active")
+        route = res("code-review-phase", "Profile lite code-review-phase is unpaid or review-stale is active")
+        if mode == "simple" and has["auth"] == "no" and not lens_plan and not (
+            {"review-stale", "test-stale"} & stale
+        ):
+            route["bundle"] = ["code-review-phase", "test-lite"]
+        return route
 
     # Row 17: Lens or Merged needs fix
     if review_clean and ("needs fix" in lens_results.values() or merged_res == "needs fix"):
@@ -792,7 +851,7 @@ def eval_post_build(
         return res("test-full" if profile == "full" else "test-lite", "test-stale active; re-run test suite")
 
     def gate_c_auto_eligible() -> bool:
-        confidence = fields.get("confidence", "").strip().lower()
+        confidence = design_confidence(run_dir, fields.get("confidence", ""))
         db_risky = (not tiny) and has["db"] in {"yes", "unknown"}
         blocked_note = any(
             has_note(fields, tok)
@@ -808,7 +867,19 @@ def eval_post_build(
             route["gate_c_tier"] = "blocking"
             return route
         revision = fields.get("last verify revision")
-        has_gc_consent = has_provenance(fields, "gate-c-approved") or has_provenance(fields, "gate-c-auto")
+        pending_request = fields.get("gate c request", "none")
+        if pending_request != "none" and not validation_errors:
+            request = json.loads(pending_request)
+            if request["scope"].get("revision") == revision:
+                route = res("gate-c", "Waiting for the recorded Gate C approval")
+                route["gate_c_tier"] = "blocking"
+                return route
+        explicit = has_provenance(fields, "gate-c-approved")
+        auto = has_provenance(fields, "gate-c-auto")
+        approval_tier = fields.get("gate c tier") or ("blocking" if explicit else "auto")
+        has_gc_consent = explicit if approval_tier == "blocking" else (
+            approval_tier == "auto" and auto and gate_c_auto_eligible()
+        )
         if fields.get("gate c revision") == revision and has_gc_consent:
             approved = parse_tokens(fields.get("gate c approved", ""))
             pending_batch = [
@@ -818,7 +889,7 @@ def eval_post_build(
             ]
             if pending_batch:
                 first = pending_batch[0]
-                if first["action"] == "merge" and not has_provenance(fields, "gate-c-approved"):
+                if first["action"] == "merge" and approval_tier != "blocking":
                     route = res("gate-c", "Gate C 'merge' requires explicit user approval")
                     route["gate_c_tier"] = "blocking"
                     return route
@@ -865,7 +936,7 @@ def eval_post_build(
 
     # Row 24 & 25: Gate C / merge
     tests_success = tests_success_std if profile in {"lite", "full"} else False
-    if tests_success and lenses_clean:
+    if tests_success and review_clean and lenses_clean:
         return gate_c_route()
 
     return res("Decision N", "No Post-Build routing condition matched", ["unmatched post-build state"])
@@ -886,6 +957,8 @@ def format_compact(result: dict[str, Any]) -> str:
         parts.extend(f"{key}={result[key]}" for key in ("gate_c_action", "gate_c_target", "gate_c_revision"))
     if result.get("gate_c_batch") and len(result["gate_c_batch"]) > 1:
         parts.append("gate_c_batch=" + ",".join(item["action"] for item in result["gate_c_batch"]))
+    if result.get("approval_request"):
+        parts.append("approval_request=" + result["approval_request"]["id"])
     parts.append(f"reason={result['reason']}")
     if result.get("pending_parallel"):
         parts.append(f"parallel={','.join(result['pending_parallel'])}")
@@ -898,8 +971,8 @@ def format_compact(result: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
-def load_prompt_block(run_dir: pathlib.Path, nxt: str) -> str | None:
-    return format_prompt_block(build_prompt_payload(run_dir, nxt))
+def load_prompt_block(run_dir: pathlib.Path, nxt: str, *, bundle: list[str] | tuple[str, ...] = ()) -> str:
+    return format_prompt_block(build_prompt_payload(run_dir, nxt, bundle=bundle))
 
 
 def main() -> int:
@@ -924,7 +997,7 @@ def main() -> int:
     result = evaluate(args.run_dir)
     prompt_text: str | None = None
     if args.prompt and not result.get("validation_errors") and result.get("skill") not in {None, "none", "parent-inline"}:
-        prompt_text = load_prompt_block(args.run_dir, result["next"])
+        prompt_text = load_prompt_block(args.run_dir, result["next"], bundle=result.get("bundle", ()))
     if args.compact:
         print(format_compact(result))
         if prompt_text:

@@ -2,21 +2,24 @@
 
 Read once with [models.md](models.md) at run start or resume. Spawn a **fresh** isolated subagent (`Task` / `invoke_subagent` / `spawn_agent` / `Agent`) on every skill entry or HITL re-entry. Run in current environment unless user requests cloud or best-of-N.
 
+Disable conversation forking where the launcher supports it (Codex `fork_turns: "none"`). Pass the generated handoff, workspace and skill root if needed, and the minimum relevant evidence references. Follow [Workflow evidence](evidence-loading.md) for large artifacts and re-reviews.
+
 ## Boundary
 
 - **Parent:** Step 0, [SKILL.md — Turn loop](../SKILL.md#turn-loop), parent-inline routes, model selection, parent-only writes, and user HITL. Never runs skill-mapped stages inline unless user chooses inline recovery via Decision N.
-- **Subagent:** unpaid stages **inside one skill only** ([routing.md — Stage map](routing.md#stage-map)), artifact writes, returning `After signals` + `Blocked / questions for user`. Never opens `my-dev-flow-v3/SKILL.md`, crosses skills, asks user directly, or writes parent-only fields.
+- **Subagent:** unpaid stages inside the assigned skill or explicit router bundle ([routing.md — Stage map](routing.md#stage-map)), artifact writes, and a structured return. Never opens `my-dev-flow-v3/SKILL.md`, asks user directly, or writes parent-only fields.
 
-For parallel batches (`api|db`, 2+ `lens-*`): run `card-ops.py parallel --set ...` before dispatch, spawn in same turn, run `--parallel-done` via `card-ops.py finish` as each returns, and wait until `Pending parallel: none`.
+For parallel batches (`api|db`, 2+ `lens-*`), set `parallel --set ...` before dispatch and spawn in the same turn. Record `--parallel-done` on return, using the joint API/DB finish below when eligible. Wait for `Pending parallel: none`.
 
 ## Pre-launch
 
 1. Resolve model/effort using the run-local inventory and pairing in [models.md](models.md) (exclude `Author families` for reviewers).
-2. For `build`, `fix-review`, `fix-tests`: run `card-ops.py scope <run_dir> --owned "…" --git-baseline` ([SKILL.md — Step 0](../SKILL.md#build-and-fix-scope-handoff)), then generate the handoff from the updated card.
+2. For `build`, `fix-review`, `fix-tests`: capture `scope --owned "…" --git-baseline` and generate the handoff from the updated card. Use `verify --scope-compare dispatch` on a passing return.
+3. For isolated API/DB review, run `review-inputs` once per batch. Retain the original dispatch digest. If both workers return review verdicts using that digest, finish together with `finish --stage 'api|db' --parallel-done api-contract-review,db-design-review --review-inputs <digest> --route`. This validates both receipts against one fresh snapshot. If a worker is blocked or the review relies on changing external inputs, finish individually and omit an ineligible digest. A changed digest marks affected verdicts pending.
 
 ## Prompt contents
 
-Run `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/<slug> --validate --compact --prompt` (or `card-ops.py --compact prompt .my-docs/workflow/<slug> --next <id>`). It already emits `Skill`, `Card`, `Open`, `Active`, and the 1-line `Rules:` guard. Include that block plus `"run unpaid stages in this skill only until Hard stop"` and the terse return shape:
+Reuse the handoff from `finish --route` or `next-step.py --validate --compact --prompt`. For a targeted dispatch, use `card-ops.py --compact prompt <run_dir> --next <id>` and repeat `--evidence-ref 'ID=file#section'` for relevant acceptance checks, decisions, fixes or findings. The handoff lists the stage, active inputs, optional bundle, and evidence. Use the terse return shape where the transport has no built-in format:
 
 ```text
 Last stage: <id>
@@ -31,7 +34,7 @@ On return, run [After-subagent checklist](../SKILL.md#after-subagent-checklist).
 
 For ideation and Design, include the original request and relevant supplied context. On the Step 0 path without `01-idea.md`, include the user's desired outcome and acceptance criteria from the request so the design can carry them into planned checks.
 
-Use the run slug and Gate B generation to check that evidence belongs to the current run. `Evidence` lists existing inputs for the assigned stage. Add the relevant decision, slice, check, correction, or finding IDs with section references. On retry or resume, confirm the generation and exercised inputs still match. Use fresh, scoped context for independent reviewers and include the evidence they need to reach their own conclusions. Generate an individual `card-ops.py --compact prompt … --next <stage>` snapshot for each parallel worker. Omit sensitive values from excerpts.
+Use the run slug and Gate B generation to check that evidence belongs to the current run. `Evidence` lists available references for the assigned stage. Add the relevant decision, slice, check, correction, or finding IDs with section references. On retry or resume, confirm the generation and exercised inputs still match. Use fresh, scoped context for independent reviewers and include the evidence they need to reach their own conclusions. Generate an individual `card-ops.py --compact prompt … --next <stage>` snapshot for each parallel worker. Omit sensitive values from excerpts.
 
 For lenses that need the same check, pass the same [check ID and execution reference](verify.md#shared-check-evidence) from `06-test-log.md` in each handoff. Reviewers apply their own criteria to the recorded observations.
 

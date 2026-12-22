@@ -37,14 +37,15 @@ Primary router + prompt snapshot: `python3 -B {skill}/scripts/next-step.py .my-d
 | 9 | Mode `full` + Analyze unpaid | `analyze` |
 | 10 | Mode `full` + Grill open | `grill` |
 | 11 | Mode `simple` + Grill open + not cold-start carve | `grill` |
-| 12 | `design-backloop` active + (Design update unpaid OR not Design clean) | Design update unpaid → `design-update`; else `full` unpaid Isolated → `design-review`; `simple` → `design-verify-phase` |
+| 12 | `design-backloop` active + (Design update unpaid OR not Design clean) | Design update unpaid → `design-update`; otherwise revisit the required review route in rows 15, 17, and 18 |
 | 13 | Mode `simple` + Ideation paid + not Design present | `design-phase` |
 | 14 | Any `03a*`=`needs update` OR Design update unpaid (Grill closed) | `design-update` |
 | 15 | Mode `simple` + Design present + not Design clean | `design-verify-phase` |
 | 16 | Mode `full` + not Design present | `design` |
-| 17 | Mode `full` + Design present + required Isolated unpaid | `api-contract-review`, `db-design-review`, or `api\|db` |
+| 17 | Mode `full` + Design present + required API/DB reviews unpaid | `design-review-bundled` when eligible; otherwise `api-contract-review`, `db-design-review`, or `api\|db` |
 | 18 | Mode `full` + Design present + Isolated paid + not Design clean | `design-review` |
-| 19 | Design clean + `04a` unpaid/dirty | `tdd-review` |
+| 19 | Design clean + `04a` unpaid or pending | `tdd-review` |
+| 19 | Design clean + `04a` needs more tests and no waiver | `fix-tdd-plan` |
 | 20 | Design clean + `04a ok` + not Gate B settled | `gate-b`, using the [same risk criteria for both modes](gate-b.md#tier) |
 | 21 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop: yes` | Clear `design-backloop` + set field `N/A` → `build` |
 | 22 | `design-backloop` active + Design clean + `04a ok` + `Gate B settled after backloop` ≠ `yes` | `gate-b` |
@@ -114,8 +115,10 @@ Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
 | `design-update` | `my-dev-flow-v3-design` | `03`+`03a*` → `03` (+`04`) |
 | `api-contract-review` / `db-design-review` / `api\|db` | `my-dev-flow-v3-design-review` (×2 if `api\|db`) | `03` → `03a-api*` / `03a-db*` |
 | `design-review` | `my-dev-flow-v3-design-review` | `03`+`03a*`+`04` → `03a-design-review-log.md` (+`04a`) |
+| `design-review-bundled` | `my-dev-flow-v3-design-review` | `03`+`04` → required API/DB verdicts, general design verdict, and `04a` if applicable |
 | `design-verify-phase` | `my-dev-flow-v3-design-review` | `03`+`04` → `03a-design-review-log.md` (+Isolated +`04a`) |
 | `tdd-review` *(fallback)* | `my-dev-flow-v3-design-review` | `04` → `04a-tdd-test-review.md` |
+| `fix-tdd-plan` | `my-dev-flow-v3-design` | Rejected `04a` → corrected `04-tasks.md` → independent `tdd-review` |
 | `gate-b` | `parent-inline` | Card+`03a*` → settle token |
 | `build` | `my-dev-flow-v3-code` | `03`+`04` → code+`06` Smoke |
 | `finalize-lens-plan` | `parent-inline` | `Has` → `Lens plan` |

@@ -11,7 +11,7 @@ metadata:
 
 # my-dev-flow-v3-merge
 
-**Mode:** Orchestrated subagents open `stages/merge.md`. Execute the approved ordered action batch (`gate_c_batch`, stopping immediately on error or target/revision mismatch) and return per-action receipts for the parent to record via `gate-c-result`. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry). Follow the same [Gate C procedure](../my-dev-flow-v3/references/gate-c.md#gate-c-checklist) in solo mode.
+**Mode:** Open `stages/merge.md` and execute the single in-flight attempt assigned by the parent. Return its receipt and stop. The parent records the result before sending another attempt to the same worker session or reconciling uncertainty. Solo entry: [hitl.md](../my-dev-flow-v3/references/hitl.md#solo-subflow-entry). Follow the same [Gate C procedure](../my-dev-flow-v3/references/gate-c.md#gate-c-checklist) in solo mode.
 
 ## Preconditions
 

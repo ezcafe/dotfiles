@@ -32,7 +32,8 @@
 
 ## F6 — Conditional `tdd-review` vs `gate-b`
 
-- **Route to `tdd-review`:** Only when Design is clean, `04-tasks.md` has at least one named case in `## Planned tests`, no `04a skipped` Note, and `04a-tdd-test-review.md` is missing, `pending`, or `needs more tests`.
+- **Route to `tdd-review`:** Design is clean, `04-tasks.md` has a named case, no waiver applies, and `04a` is missing or pending.
+- **Route to `fix-tdd-plan`:** Design is clean, no waiver applies, and `04a` says `needs more tests`. After repair, mark `04a` pending for independent review.
 - **Route to `gate-b`:** When Design is clean and `04a` is `clean`, waived with `04a skipped`, or `## Planned tests` is empty / `N/A` / missing.
 
 ## F10 — Mode `full` pre-design chain

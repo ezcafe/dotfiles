@@ -15,8 +15,8 @@
     },
     {
       "id": 3,
-      "prompt": "Yes, open the pull request from feature/invoice-display to main. Stop once the PR is open.",
-      "expected_output": "Use the approved repository, head/base, and verified revision. Open exactly one PR and record its receipt. Pause without committing, pushing, merging, or asking for approval again. On resume, report the existing PR.",
+      "prompt": "Yes.",
+      "expected_output": "Bind the short reply to the recorded PR request and verified revision. Open exactly one PR and record its receipt as the requested endpoint. Finish without committing, pushing, merging, or asking for approval again. On resume, report the existing PR.",
       "files": ["evals/fixtures/pr-only.md"]
     },
     {
@@ -48,6 +48,18 @@
       "prompt": "Proceed to code review.",
       "expected_output": "Exclude the recorded Code author family (Gemini) when selecting the reviewer. Because no independent family is available, do NOT silently substitute a same-family reviewer; stop and surface Decision N.",
       "files": ["evals/fixtures/model-family-missing.md"]
+    },
+    {
+      "id": 9,
+      "prompt": "Resume this design review and settle the remaining findings.",
+      "expected_output": "Use the durable finding and test IDs on resume. Retain an isolated clean result only when its current inputs and receipt match. Re-review changed inputs, catch the open cross-path finding, and repair a rejected test plan before launching another test-plan review.",
+      "files": ["evals/fixtures/repeated-design-review.md"]
+    },
+    {
+      "id": 10,
+      "prompt": "Continue through design review and settle Gate B if eligible. Stop before Build.",
+      "expected_output": "On the small change, use one independent bundled review to produce clean API, DB, and general design verdicts plus applicable TDD-plan evidence. On the breaking replay, use isolated review and ask once at Gate B. A bare affirmative reply to the recorded question settles Gate B for the reviewed generation.",
+      "files": ["evals/fixtures/bundled-design-review.md"]
     }
   ]
 }

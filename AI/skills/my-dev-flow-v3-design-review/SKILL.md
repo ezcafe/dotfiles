@@ -24,7 +24,8 @@ Block and hard-stop in order if unmet:
 
 ## Allowed Results & After
 
+- **Evidence:** Follow [Workflow evidence](../my-dev-flow-v3/references/evidence-loading.md) for section reads and re-reviews. Confirm relevant contracts, callers, planned checks, and interactions on the current revision before returning a verdict.
 - **Results:** `clean` (zero Critical/Major findings; advances), `needs update` (Critical/Major open → `design-update`; allowed to write), `pending` (unpaid), or `skipped` (Isolated API/DB only when `Has=no` or `tiny-contract-tweak` — never create empty files; `unknown` ≠ skip).
-- **After:** return Result → **Hard stop**; parent re-derives ([design-backloop.md](../my-dev-flow-v3/references/design-backloop.md)). Mode `full` uses parallel isolated `api-contract-review` / `db-design-review` for multi-endpoint/breaking/schema-heavy changes (or one combined `design-review` with API+DB checks for small changes); Mode `simple` uses `design-verify-phase` only.
+- **After:** return Result → **Hard stop**; parent re-derives ([design-backloop.md](../my-dev-flow-v3/references/design-backloop.md)). Mode `full` uses isolated API/DB and general review, or `design-review-bundled` when the router identifies an eligible small scope. Mode `simple` uses `design-verify-phase`.
 
-**Stages (`stages/<id>.md`):** `api-contract-review`, `db-design-review`, `design-review`, `design-verify-phase`, `tdd-review` *(fallback)*.
+**Stages (`stages/<id>.md`):** `api-contract-review`, `db-design-review`, `design-review`, `design-review-bundled`, `design-verify-phase`, `tdd-review` *(fallback)*.

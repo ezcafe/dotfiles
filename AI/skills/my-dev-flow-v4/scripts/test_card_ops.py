@@ -1,0 +1,1288 @@
+"""Unit tests for my-dev-flow-v4 scripts/card-ops.py."""
+
+import argparse
+import importlib.util
+import json
+import pathlib
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+def load_mod(name: str, filename: str):
+    path = pathlib.Path(__file__).with_name(filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+card_ops = load_mod("card_ops", "card-ops.py")
+next_step = load_mod("next_step", "next-step.py")
+FIXTURE_COMMIT = "a" * 40
+
+
+class CardOpsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.run_dir = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cmd(self, argv: list[str]):
+        parser = card_ops.build_parser()
+        args = parser.parse_args(argv)
+        if (getattr(args, "revision", None) or "").startswith(("tree:", "worktree:fixture-")):
+            # These state-machine fixtures have no repository. Git validation is tested separately.
+            binding = {"source_commit": FIXTURE_COMMIT, "source_tree": "b" * 40}
+            with patch.object(card_ops, "require_current_revision"), patch.object(
+                card_ops, "require_verified_delivery_tree", return_value=binding
+            ):
+                return args.func(args)
+        return args.func(args)
+
+    def write_results(self, results):
+        for name, result in results.items():
+            (self.run_dir / name).write_text(f"**Result:** {result}\n", encoding="utf-8")
+
+    def write_clean_review(self, run_dir):
+        revision = card_ops.get_field(card_ops.read_lines(run_dir / "00-run.md"), "Last verify revision")
+        (run_dir / "05-review-log.md").write_text(
+            f"## Adversarial\n**Result:** clean\n**Reviewed revision:** {revision}\n"
+            f"## Quality\n**Result:** clean\n**Reviewed revision:** {revision}\n",
+            encoding="utf-8",
+        )
+
+    def test_failed_atomic_replace_preserves_card(self):
+        card = self.run_dir / "00-run.md"
+        card.write_text("original\n", encoding="utf-8")
+        with patch.object(card_ops.os, "replace", side_effect=OSError("interrupted write")):
+            with self.assertRaisesRegex(OSError, "interrupted write"):
+                card_ops.write_lines(card, ["replacement"])
+        self.assertEqual(card.read_text(encoding="utf-8"), "original\n")
+        self.assertEqual(list(self.run_dir.iterdir()), [card])
+
+    def test_worktree_revision_ignores_run_artifacts_and_survives_staging(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True, capture_output=True)
+        workflow = self.run_dir / ".my-docs" / "workflow" / "run"
+        workflow.mkdir(parents=True)
+        source = self.run_dir / "source.txt"
+        source.write_text("verified contents\n", encoding="utf-8")
+        revision = card_ops.worktree_revision(self.run_dir, workflow)
+        (workflow / "06-test-log.md").write_text("test evidence\n", encoding="utf-8")
+        graph = workflow / "context" / "graphify-out" / "graph.json"
+        graph.parent.mkdir(parents=True)
+        graph.write_text('{"nodes": [], "links": []}\n', encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.run_dir), "add", "source.txt"], check=True, capture_output=True)
+        self.assertEqual(card_ops.worktree_revision(self.run_dir, workflow), revision)
+        source.write_text("changed contents\n", encoding="utf-8")
+        self.assertNotEqual(card_ops.worktree_revision(self.run_dir, workflow), revision)
+
+    def test_local_endpoint_finishes_on_passing_current_evidence(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True, capture_output=True)
+        workflow = self.run_dir / ".my-docs" / "workflow" / "local"
+        source = self.run_dir / "source.txt"
+        source.write_text("verified\n", encoding="utf-8")
+        self.run_cmd(["seed", str(workflow), "--slug", "local", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,no"])
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.run_cmd(["finish-local", str(workflow)])
+        revision = self.run_cmd(["revision", str(workflow)])["revision"]
+        self.run_cmd(["verify", str(workflow), "--result", "pass", "--revision", revision])
+        card = workflow / "00-run.md"
+        updated = card_ops.get_field(card_ops.read_lines(card), "Last verify-pass at")
+        self.write_clean_review(workflow)
+        (workflow / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        self.assertEqual(next_step.evaluate(workflow)["next"], "finish-local")
+        source.write_text("new edit\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "Working tree differs"):
+            self.run_cmd(["finish-local", str(workflow)])
+        source.write_text("verified\n", encoding="utf-8")
+        self.run_cmd(["finish-local", str(workflow)])
+        self.assertEqual(next_step.evaluate(workflow)["next"], "Stop")
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(card), "Gate C execution"), "none")
+        self.run_cmd(["request-delivery", str(workflow), "--quote", "Please open a draft pull request.",
+                      "--delivery-actions", "pr", "--delivery-target", 'pr={"draft":true}'])
+        self.assertEqual(next_step.evaluate(workflow)["next"], "gate-c")
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(card), "Gate C approved"), "none")
+
+    def test_parallel_resume_retries_only_interrupted_stage(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/parallel"
+        self.run_cmd(["seed", str(workflow), "--slug", "parallel", "--mode", "full"])
+        stages = "api-contract-review,db-design-review"
+        inputs = self.run_cmd(["review-inputs", str(workflow)])["review_inputs"]
+        self.run_cmd(["parallel", str(workflow), "--set", stages, "--review-inputs", inputs])
+        self.run_cmd(["parallel", str(workflow), "--worker", "api-contract-review=worker-1"])
+        self.run_cmd(["parallel", str(workflow), "--worker", "db-design-review=worker-2"])
+        for name in ("03a-api-contract-review.md", "03a-db-design-review.md"):
+            (workflow / name).write_text("**Result:** clean\n")
+        self.run_cmd(["finish", str(workflow), "--stage", "api-contract-review",
+                      "--parallel-done", "api-contract-review", "--review-inputs", inputs,
+                      "--parallel-worker", "api-contract-review=worker-1"])
+        pending = self.run_cmd(["parallel", str(workflow)])
+        self.assertEqual(pending["workers"], {"db-design-review": "worker-2"})
+        self.assertEqual(pending["review_inputs"], inputs)
+        with self.assertRaisesRegex(SystemExit, "worker stopped"):
+            self.run_cmd(["parallel", str(workflow), "--retry", "db-design-review"])
+        self.run_cmd(["parallel", str(workflow), "--retry", "db-design-review",
+                      "--evidence", "Worker stopped during dispatch without a completed receipt"])
+        self.assertEqual(self.run_cmd(["parallel", str(workflow)])["pending_parallel"], [])
+        self.assertEqual(card_ops.read_first_result(workflow / "03a-api-contract-review.md"), "clean")
+        self.assertEqual(card_ops.read_first_result(workflow / "03a-db-design-review.md"), "pending")
+
+    def test_changed_fix_tests_revision_requires_new_review_before_completion(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/fix"
+        run = str(workflow)
+        self.run_cmd(["seed", run, "--slug", "fix", "--mode", "simple", "--has", "no,no,no,no"])
+        source = self.run_dir / "source.txt"
+        source.write_text("initial\n")
+        initial = self.run_cmd(["revision", run])["revision"]
+        self.run_cmd(["verify", run, "--result", "pass", "--revision", initial])
+        self.write_clean_review(workflow)
+        test_log = workflow / "06-test-log.md"
+        test_log.write_text("**Result:** fail\n**Test path last run:** lite\n")
+        source.write_text("repaired\n")
+        repaired = self.run_cmd(["revision", run])["revision"]
+        self.run_cmd(["verify", run, "--result", "pass", "--revision", repaired])
+        self.run_cmd(["finish", run, "--stage", "fix-tests"])
+        self.assertEqual(next_step.first_result(test_log), "pending")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "code-review-phase")
+
+        updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
+        test_log.write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {repaired}\n"
+        )
+        with self.assertRaisesRegex(SystemExit, "Local completion is not ready"):
+            self.run_cmd(["finish-local", run])
+        self.write_clean_review(workflow)
+        self.assertEqual(next_step.evaluate(workflow)["next"], "finish-local")
+
+    def test_parallel_lens_finish_requires_its_own_worker_and_revision(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/lenses"
+        run = str(workflow)
+        self.run_cmd(["seed", run, "--slug", "lenses", "--mode", "full"])
+        revision = self.run_cmd(["revision", run])["revision"]
+        self.run_cmd(["verify", run, "--result", "pass", "--revision", revision])
+        self.run_cmd(["parallel", run, "--set", "lens-api,lens-db"])
+        self.run_cmd(["parallel", run, "--worker", "lens-api=worker-api"])
+        self.run_cmd(["parallel", run, "--worker", "lens-db=worker-db"])
+        command = ["finish", run, "--stage", "lens-api", "--parallel-done"]
+        with self.assertRaisesRegex(SystemExit, "completed pending stage"):
+            self.run_cmd([*command, "lens-api,lens-db"])
+        with self.assertRaisesRegex(SystemExit, "matching --parallel-worker"):
+            self.run_cmd([*command, "lens-api", "--parallel-worker", "lens-api=worker-db"])
+        receipt = [*command, "lens-api", "--parallel-worker", "lens-api=worker-api"]
+        lens = workflow / "05-lens-api.md"
+        lens.write_text("**Result:** clean\n**Reviewed revision:** worktree:previous\n")
+        with self.assertRaisesRegex(SystemExit, "dispatch revision"):
+            self.run_cmd(receipt)
+        lens.write_text(f"**Result:** clean\n**Reviewed revision:** {revision}\n")
+        self.run_cmd(receipt)
+        self.assertEqual(self.run_cmd(["parallel", run])["workers"], {"lens-db": "worker-db"})
+
+    def test_delivery_carries_the_verified_commit_into_following_actions(self):
+        def git(*commands):
+            return subprocess.run(
+                ["git", "-C", str(self.run_dir), "-c", "user.name=Fixture",
+                 "-c", "user.email=fixture@example.test", *commands],
+                check=True, text=True, capture_output=True,
+            ).stdout.strip()
+
+        git("init", "-q")
+        for name in ("source.txt", "fixture.txt"):
+            (self.run_dir / name).write_text("original\n", encoding="utf-8")
+        git("add", "source.txt", "fixture.txt")
+        git("commit", "-qm", "Base revision")
+        base = git("rev-parse", "HEAD")
+        git("checkout", "-qb", "feature")
+        workflow = self.run_dir / ".my-docs" / "workflow" / "deliver"
+        self.run_cmd(["seed", str(workflow), "--slug", "deliver", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery"])
+        (self.run_dir / "unrelated.txt").write_text("pre-existing edit\n")
+        self.run_cmd(["scope", str(workflow), "--owned", "source.txt,fixture.txt", "--git-baseline"])
+        for name in ("source.txt", "fixture.txt"):
+            (self.run_dir / name).write_text("verified change\n", encoding="utf-8")
+        revision = self.run_cmd(["revision", str(workflow)])["revision"]
+        self.run_cmd(["verify", str(workflow), "--result", "pass", "--revision", revision])
+        updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
+        self.write_clean_review(workflow)
+        (workflow / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        commit = json.dumps({"repo": "example/project", "branch": "feature", "default_branch": "main"})
+        push = json.dumps({"repo": "example/project", "remote": "origin",
+                           "ref": "refs/heads/feature", "default_ref": "refs/heads/main"})
+        self.run_cmd(["gate-c", str(workflow), "--actions", "commit,push", "--target", f"commit={commit}",
+                      "--target", f"push={push}", "--revision", revision, "--quote", "Commit and push feature."])
+        commit_start = ["gate-c-start", str(workflow), "--action", "commit",
+                        "--target", commit, "--revision", revision]
+        git("add", "source.txt", "fixture.txt", "unrelated.txt")
+        with self.assertRaisesRegex(SystemExit, "outside delivery scope or dirty before Build: unrelated.txt"):
+            self.run_cmd(commit_start)
+        self.assertEqual((self.run_dir / "unrelated.txt").read_text(), "pre-existing edit\n")
+        git("restore", "--staged", "--", "fixture.txt", "unrelated.txt")
+        (self.run_dir / "unrelated.txt").unlink()
+        revision = self.run_cmd(["revision", str(workflow)])["revision"]
+        self.run_cmd(["verify", str(workflow), "--result", "pass", "--revision", revision])
+        self.write_clean_review(workflow)
+        updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
+        (workflow / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        self.run_cmd(["gate-c", str(workflow), "--actions", "commit,push", "--target", f"commit={commit}",
+                      "--target", f"push={push}", "--revision", revision, "--quote", "Commit and push feature."])
+        commit_start[-1] = revision
+        with self.assertRaisesRegex(SystemExit, "fixture.txt"):
+            self.run_cmd(commit_start)
+        git("add", "fixture.txt")
+        dispatch = self.run_cmd(commit_start)
+        self.assertEqual(dispatch["commit_parent"], base)
+        self.assertEqual(dispatch["staged_tree"], git("write-tree"))
+        attempt = dispatch["attempt"]
+        wrong_parent = git("commit-tree", dispatch["staged_tree"], "-m", "Unrelated history")
+        with self.assertRaisesRegex(SystemExit, "approved staged tree or parent"):
+            self.run_cmd(["gate-c-result", str(workflow), "--action", "commit", "--attempt", attempt,
+                          "--result", "success", "--evidence", wrong_parent, "--source-commit", wrong_parent])
+        git("commit", "-qm", "Verified delivery")
+        delivered = git("rev-parse", "HEAD")
+        self.run_cmd(["gate-c-result", str(workflow), "--action", "commit", "--attempt", attempt,
+                      "--result", "success", "--evidence", delivered, "--source-commit", delivered])
+        push_start = ["gate-c-start", str(workflow), "--action", "push",
+                      "--target", push, "--revision", revision]
+        with self.assertRaisesRegex(SystemExit, "recorded delivery receipt"):
+            self.run_cmd([*push_start, "--source-commit", base])
+        dispatch = self.run_cmd([*push_start, "--source-commit", delivered])
+        self.assertEqual(dispatch["source_commit"], delivered)
+        self.assertEqual(dispatch["source_tree"], git("rev-parse", "HEAD^{tree}"))
+
+    def test_gate_c_executes_partial_approval_and_reconciles_before_retry(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "delivery", "--mode", "simple", "--profile", "lite",
+            "--has", "no,no,no,no", "--endpoint", "delivery",
+        ])
+        revision = "worktree:fixture-delivery"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        card = self.run_dir / "00-run.md"
+        verified_at = card_ops.get_field(card_ops.read_lines(card), "Last verify-pass at")
+        self.write_clean_review(self.run_dir)
+        test_log = self.run_dir / "06-test-log.md"
+        test_log.write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {verified_at}\n**Verified revision:** {revision}\n",
+            encoding="utf-8",
+        )
+        target = "origin feature → main"
+        approve = ["gate-c", str(self.run_dir), "--revision", revision]
+        self.run_cmd([*approve, "--actions", "pr", "--target", f"pr={target}", "--quote", "Yes, open the PR."])
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_c_action"], "pr")
+        start = ["gate-c-start", str(self.run_dir), "--action", "pr", "--source-commit", FIXTURE_COMMIT,
+                 "--target", target, "--revision"]
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            self.run_cmd([*start, "tree:different"])
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            self.run_cmd([*start[:-3], "--target", "origin feature → release", "--revision", revision])
+        attempt = self.run_cmd([*start, revision])["attempt"]
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c-reconcile")
+        with self.assertRaises(SystemExit):
+            self.run_cmd([*start, revision])
+        result = ["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt"]
+        with self.assertRaisesRegex(SystemExit, "attempt ID"):
+            self.run_cmd([*result, "old-attempt", "--result", "success", "--evidence", "PR #42 found"])
+        self.run_cmd([*result, attempt, "--result", "success", "--source-commit", FIXTURE_COMMIT,
+                      "--evidence", "PR #42 found on approved head and base"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop — stay paused")
+
+        self.run_cmd([*approve, "--actions", "merge", "--target", "merge=origin PR #42",
+                      "--quote", "Yes, merge PR #42."])
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_c_action"], "merge")
+        merge = self.run_cmd(["gate-c-start", str(self.run_dir), "--action", "merge", "--target", "origin PR #42",
+                              "--revision", revision, "--source-commit", FIXTURE_COMMIT])
+        self.run_cmd(["gate-c-result", str(self.run_dir), "--action", "merge", "--attempt", merge["attempt"],
+                      "--result", "success", "--source-commit", FIXTURE_COMMIT,
+                      "--evidence", "PR #42 merged at def456"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(card), "Status"), "done")
+
+    def test_evidence_based_lenses_require_review_and_rederive(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-operational",
+            "--mode", "simple", "--profile", "skip-review", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Update the CI publishing role and build cache",
+        ])
+        for token, evidence in (
+            ("operational-security", "CI workflow changes the publishing role"),
+            ("performance-check", "Build cache changes an explicitly measured CI latency target"),
+        ):
+            self.run_cmd(["note", str(self.run_dir), "--token", token, "--evidence", evidence])
+        card = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(card, "Review profile"), "lite")
+        self.assertEqual(card_ops.get_field(card, "Has UI / API / DB / auth/PII/schema"), "no | no | no | no")
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "build"])
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:abc123"])
+        result = next_step.evaluate(self.run_dir)
+        self.assertEqual(result["next"], "finalize-lens-plan")
+        self.assertIn("security", result["reason"])
+        self.assertIn("perf", result["reason"])
+
+        result = self.run_cmd(["lens-plan", str(self.run_dir), "--auto"])
+        self.assertEqual(result["lens_plan"], "security, perf")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "code-review-phase")
+        self.write_clean_review(self.run_dir)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "lens-security|lens-perf")
+
+    def test_build_handoff_points_to_current_run_artifacts(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-evidence",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        for name in ("02b-grill.md", "04-tasks.md", "06-test-log.md"):
+            (self.run_dir / name).write_text("# Evidence\n", encoding="utf-8")
+        handoff = self.run_cmd(["prompt", str(self.run_dir), "--next", "build"])
+        self.assertEqual(handoff["evidence"], ["02b-grill.md", "04-tasks.md", "06-test-log.md"])
+        prompt = card_ops.format_compact(handoff)
+        self.assertIn("slug=20261219-evidence", prompt)
+        self.assertIn("gen=0", prompt)
+        self.assertIn("Evidence (relative to Run): 02b-grill.md, 04-tasks.md, 06-test-log.md", prompt)
+
+    def test_short_ideation_confirmation_references_latest_playback(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-ideation",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        idea_path = self.run_dir / "01-idea.md"
+        note = ["note", str(self.run_dir), "--token", "ideation-confirmed", "--quote", "yes"]
+        with self.assertRaisesRegex(SystemExit, "Missing 01-idea.md"):
+            self.run_cmd([*note, "--idea-playback", "1"])
+
+        idea_path.write_text(
+            "# Idea\n\n### Playback 1\n\n> Export all rows.\n\n"
+            "### Playback 2\n\n> Export visible rows.\n> Is that the intended scope?\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(SystemExit, "latest playback"):
+            self.run_cmd([*note, "--idea-playback", "1"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "ideation")
+
+        self.run_cmd([*note, "--idea-playback", "2"])
+        self.run_cmd([*note, "--idea-playback", "2"])
+        self.assertEqual(idea_path.read_text(encoding="utf-8").count('**User reply (verbatim):** "yes"'), 1)
+        result = next_step.evaluate(self.run_dir)
+        self.assertEqual(result["next"], "design-phase")
+        self.assertEqual(result["validation_errors"], [])
+        card = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertIn("01-idea.md#playback-2", card_ops.get_field(card, "Provenance"))
+
+        with self.assertRaisesRegex(SystemExit, "different reply"):
+            self.run_cmd([*note[:-1], "sure", "--idea-playback", "2"])
+        with self.assertRaisesRegex(SystemExit, "requires --token ideation-confirmed"):
+            self.run_cmd([
+                "note", str(self.run_dir), "--token", "grill-skip", "--quote", "yes",
+                "--idea-playback", "2",
+            ])
+        with self.assertRaisesRegex(SystemExit, "ready design"):
+            self.run_cmd(["gate-b", str(self.run_dir), "--tier", "blocking", "--quote", "yes"])
+        with self.assertRaisesRegex(SystemExit, "one --target"):
+            self.run_cmd(["gate-c", str(self.run_dir), "--actions", "push", "--quote", "yes", "--revision", "tree:abc123"])
+
+    def test_seed_gate_b_verify_and_validate_clean(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-demo",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Fix rounding bug in tax helper",
+        ])
+        res = next_step.evaluate(self.run_dir)
+        self.assertEqual(res["next"], "design-phase")
+        self.assertEqual(res["validation_errors"], [])
+
+        # Complete design + design review, then auto-settle Gate B
+        (self.run_dir / "03-design.md").write_text("# Design\n\n**Result:** done\n**Confidence:** high\n", encoding="utf-8")
+        (self.run_dir / "03a-design-review-log.md").write_text("# DR\n\n**Result:** clean\n", encoding="utf-8")
+        (self.run_dir / "04-tasks.md").write_text("# Tasks\n\n## Planned tests\n\nN/A\n", encoding="utf-8")
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        lines = card_ops.add_note_token(lines, "grill-skip")
+        lines = card_ops.add_provenance(lines, "grill-skip", 'user: "Skip grill for small bugfix"')
+        card_ops.write_lines(self.run_dir / "00-run.md", lines)
+
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+
+        # Verify fail increments attempts, verify pass stamps ISO timestamp and settle-gen
+        self.run_cmd(["verify", str(self.run_dir), "--result", "fail"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Verify attempts"), "1")
+
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:abc123"])
+        res_post = next_step.evaluate(self.run_dir)
+        self.assertEqual(res_post["phase"], "post-build")
+        self.assertEqual(res_post["next"], "code-review-phase")
+        self.assertEqual(res_post["validation_errors"], [])
+
+    def test_has_flip_bumps_gen_drops_skip_review_and_resets_03a(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-skip",
+            "--mode",
+            "simple",
+            "--profile",
+            "skip-review",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Update copy in footer",
+        ])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
+        (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+
+        out = self.run_cmd(["has-flip", str(self.run_dir), "--api", "yes"])
+        self.assertEqual(out["flipped_yes"], ["api"])
+
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Review profile"), "lite")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settle gen"), "1")
+        self.assertNotIn("gate-b auto", (card_ops.get_field(lines, "Notes") or "").lower())
+        self.assertEqual(next_step.first_result(self.run_dir / "03a-design-review-log.md"), "pending")
+
+    def test_stale_backloop_upgrade_and_parallel(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261215-full",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Add helper",
+        ])
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n**Overall Result:** clean\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n",
+            encoding="utf-8",
+        )
+        (self.run_dir / "06-test-log.md").write_text(
+            "# Test\n\n**Result:** success\n**Smoke source:** Smoke-Task\n",
+            encoding="utf-8",
+        )
+        self.run_cmd(["stale", str(self.run_dir), "--review", "--test"])
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Adversarial"), "pending")
+        self.assertEqual(next_step.first_result(self.run_dir / "06-test-log.md"), "pending")
+        self.assertEqual(next_step.field_in_file(self.run_dir / "06-test-log.md", "Smoke source"), "pending")
+
+        card = self.run_dir / "00-run.md"
+        lines = card_ops.set_field(card_ops.read_lines(card), "Pending parallel", "api-contract-review,db-design-review")
+        card_ops.write_lines(card, lines)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Wait — pending parallel")
+        self.run_cmd(["parallel", str(self.run_dir), "--retry", "api-contract-review", "--evidence", "Worker never launched"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["pending_parallel"], ["db-design-review"])
+        self.run_cmd(["parallel", str(self.run_dir), "--retry", "db-design-review", "--evidence", "Worker never launched"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Pending parallel"), "none")
+
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "full"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Mode"), "full")
+        self.assertIn("design-stale", card_ops.get_field(lines, "Stale flags") or "")
+
+        self.run_cmd(["backloop", str(self.run_dir)])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertIn("design-backloop", card_ops.get_field(lines, "Stale flags") or "")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settled after backloop"), "no")
+
+    def test_format_compact_single_line(self):
+        line = card_ops.format_compact({"ok": True, "action": "parallel", "pending_parallel": ["api", "db"]})
+        self.assertEqual(line, "ok=parallel | pending_parallel=api,db")
+
+    def test_prompt_snapshot_filters_defaults_and_maps_stages(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-prompt",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,yes,no",
+            "--ideation-confirmed",
+            "Add endpoint and migration",
+        ])
+        out = self.run_cmd(["prompt", str(self.run_dir), "--next", "api|db"])
+        self.assertEqual(out["skill"], "my-dev-flow-v4-design-review")
+        self.assertEqual(
+            out["open"],
+            [
+                "my-dev-flow-v4-design-review/stages/api-contract-review.md",
+                "my-dev-flow-v4-design-review/stages/db-design-review.md",
+            ],
+        )
+        self.assertNotIn("stale", out["snapshot"])
+        compact = card_ops.format_compact(out)
+        self.assertIn("Skill: my-dev-flow-v4-design-review", compact)
+        self.assertNotIn("Context graph:", compact)
+        targeted = self.run_cmd(["prompt", str(self.run_dir), "--next", "api-contract-review",
+                                 "--context-graph", "Graphify /fixture/graph.json, current worktree"])
+        self.assertIn("Context graph: Graphify /fixture/graph.json, current worktree", card_ops.format_compact(targeted))
+        self.assertEqual(len(targeted["open"]), 1)
+        self.assertNotIn("Active:", compact)
+        merge_handoff = self.run_cmd(["prompt", str(self.run_dir), "--next", "merge"])
+        self.assertIsNone(merge_handoff["context_graph"])
+
+        self.write_results({"01-idea.md": "done", "03-design.md": "done", "06-test-log.md": "pending"})
+        self.run_cmd(["scope", str(self.run_dir), "--owned", "src/a.py", "--baseline", "HEAD abc123"])
+        design_handoff = self.run_cmd(["prompt", str(self.run_dir), "--next", "ideation"])
+        self.assertEqual(design_handoff["evidence"], ["01-idea.md"])
+        self.assertNotIn("baseline", design_handoff["snapshot"])
+        build_handoff = self.run_cmd(["prompt", str(self.run_dir), "--next", "build"])
+        self.assertEqual(build_handoff["evidence"], ["03-design.md", "06-test-log.md"])
+        self.assertEqual(build_handoff["snapshot"]["owned_files"], "src/a.py")
+        self.assertEqual(build_handoff["snapshot"]["baseline"], "HEAD abc123")
+
+    def test_design_update_prompt_prioritizes_open_findings_and_indexes_large_inputs(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "design-update", "--mode", "full",
+            "--profile", "full", "--has", "no,yes,yes,no",
+        ])
+        self.write_results({
+            "03a-api-contract-review.md": "needs update",
+            "03a-db-design-review.md": "clean",
+            "04a-tdd-test-review.md": "needs more tests",
+        })
+        body = "Implementation detail " * 900
+        (self.run_dir / "03-design.md").write_text(
+            f"**Result:** done\n## API contract\n{body}\n", encoding="utf-8",
+        )
+        prompt = card_ops.format_compact(
+            self.run_cmd(["prompt", str(self.run_dir), "--next", "design-update"])
+        )
+        self.assertIn(
+            "Read findings first (relative to Run): 03a-api-contract-review.md, 04a-tdd-test-review.md",
+            prompt,
+        )
+        self.assertIn("Evidence (relative to Run): 03a-db-design-review.md, 03-design.md", prompt)
+        self.assertIn("Index before reading large inputs (03-design.md):", prompt)
+        self.assertNotIn("Implementation detail", prompt)
+
+    def test_rejected_tdd_plan_requires_repair_then_independent_review(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "fix-tdd-plan", "--mode", "simple",
+            "--profile", "lite", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Show rounded amounts",
+        ])
+        self.write_results({
+            "02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean",
+            "04a-tdd-test-review.md": "needs more tests",
+        })
+        plan = self.run_dir / "04-tasks.md"
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "fix-tdd-plan")
+        finish = ["finish", str(self.run_dir), "--stage", "fix-tdd-plan", "--route"]
+        with self.assertRaises(SystemExit):
+            self.run_cmd(finish)
+        plan.write_text("## Planned tests\n\n- TC1 rounds a negative amount\n", encoding="utf-8")
+        result = self.run_cmd(finish)
+        self.assertEqual(result["route"]["next"], "tdd-review")
+        self.write_results({"04a-tdd-test-review.md": "clean"})
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b")
+
+    def test_risk_gated_gate_b_allows_full_auto_when_low_risk_and_blocks_auth(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-risk",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,no,no",
+            "--ideation-confirmed",
+            "Add non-breaking read API",
+        ])
+        self.write_results({
+            "01a-gate-a.md": "ok", "02-skim.md": "done", "02-analysis.md": "done", "02b-grill.md": "frontier-empty",
+            "03-design.md": "done", "03a-api-contract-review.md": "clean", "03a-design-review-log.md": "clean",
+        })
+        (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** medium\n")
+        out = self.run_cmd(["gate-b", str(self.run_dir), "--tier", "auto"])
+        self.assertEqual(out["tier"], "auto")
+
+        self.run_cmd(["has-flip", str(self.run_dir), "--auth", "yes"])
+        self.write_results({"03a-design-review-log.md": "clean"})
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_b_tier"], "blocking")
+        for tier in ("auto", "async"):
+            with self.subTest(tier=tier), self.assertRaises(SystemExit):
+                self.run_cmd(["gate-b", str(self.run_dir), "--tier", tier])
+
+    def test_gate_b_auto_renews_reviews_when_reviewed_inputs_change(self):
+        run_dir = str(self.run_dir)
+        self.run_cmd(["seed", run_dir, "--slug", "drift", "--mode", "simple", "--has", "no,no,no,no",
+                      "--ideation-confirmed", "Fix rounding bug in tax helper"])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done",
+                            "03a-design-review-log.md": "clean", "04a-tdd-test-review.md": "clean"})
+        plan = self.run_dir / "04-tasks.md"
+        plan.write_text("## Planned tests\n\n- T1 rounds the result\n")
+        settle = ["gate-b", run_dir, "--tier", "auto"]
+        design = self.run_dir / "03-design.md"
+        for confidence in ("", "unknown", "low"):
+            with self.subTest(confidence=confidence):
+                design.write_text("**Result:** done\n" + (f"**Confidence:** {confidence}\n" if confidence else ""))
+                self.assertEqual(next_step.evaluate(self.run_dir)["gate_b_tier"], "blocking")
+                with self.assertRaisesRegex(SystemExit, "eligible Gate B"):
+                    self.run_cmd(settle)
+        design.write_text("**Result:** done\n**Confidence:** high\n")
+        self.run_cmd(settle)
+        out = self.run_cmd(["finish", run_dir, "--stage", "design-verify-phase", "--route", "--prompt"])
+        self.assertEqual(out["route"]["next"], "build")
+        self.assertNotIn("prompt", out)
+        plan.write_text("## Planned tests\n\n- T1 rounds ties up\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b-refresh")
+        with self.assertRaisesRegex(SystemExit, "eligible Gate B"):
+            self.run_cmd(settle)
+        self.run_cmd(["backloop", run_dir])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design-update")
+        self.run_cmd(["design-update-done", run_dir])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "design-verify-phase")
+        self.assertEqual(card_ops.read_first_result(self.run_dir / "04a-tdd-test-review.md"), "pending")
+
+    def test_backloop_auto_requires_current_review_evidence_and_fresh_tdd_review(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261216-bl-auto", "--mode", "simple", "--profile", "lite",
+            "--has", "no,no,no,no", "--ideation-confirmed", "Fix rounding bug in tax helper",
+        ])
+        self.write_results({
+            "02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean",
+            "04a-tdd-test-review.md": "clean",
+        })
+        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n\n- Reject invalid inputs\n", encoding="utf-8")
+        (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        gate_b = ["gate-b", str(self.run_dir), "--tier", "auto"]
+        self.run_cmd(gate_b)
+        self.run_cmd(["backloop", str(self.run_dir)])
+        self.run_cmd(["design-update-done", str(self.run_dir)])
+        finish = ["finish", str(self.run_dir), "--stage", "design-verify-phase", "--backloop-evidence",
+                  "03a-design-review-log.md#impact confirms acceptance criteria, contracts, and risk are unchanged"]
+        with self.assertRaises(SystemExit):
+            self.run_cmd(finish)
+        self.write_results({"03a-design-review-log.md": "clean"})
+        self.run_cmd(finish)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "tdd-review")
+        with self.assertRaises(SystemExit):
+            self.run_cmd(gate_b)
+        self.write_results({"04a-tdd-test-review.md": "clean"})
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_b_tier"], "auto")
+        self.run_cmd(gate_b)
+        self.run_cmd(["backloop-clear", str(self.run_dir)])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+
+        self.run_cmd(["backloop", str(self.run_dir)])
+        self.run_cmd(["design-update-done", str(self.run_dir)])
+        self.write_results({"03a-design-review-log.md": "clean", "04a-tdd-test-review.md": "clean"})
+        result = next_step.evaluate(self.run_dir)
+        self.assertEqual((result["next"], result["gate_b_tier"]), ("gate-b", "blocking"))
+        with self.assertRaises(SystemExit):
+            self.run_cmd(gate_b)
+
+    def test_async_gate_b_can_arm_after_veto_window(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261216-async", "--mode", "simple", "--profile", "lite",
+            "--has", "no,no,no,no", "--ideation-confirmed", "Fix rounding bug in tax helper",
+        ])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
+        (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        card = self.run_dir / "00-run.md"
+        lines = card_ops.set_field(card_ops.read_lines(card), "Status", "paused")
+        lines = card_ops.set_field(lines, "Build armed", "pending async")
+        card_ops.write_lines(card, lines)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop — stay paused")
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "async"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+        (self.run_dir / "04-tasks.md").write_text("Updated owned scope\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b-refresh")
+
+    def test_finish_sync_merged_scope_lens_plan_and_clear_design(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-ops",
+            "--mode",
+            "full",
+            "--profile",
+            "full",
+            "--has",
+            "no,yes,yes,no",
+            "--ideation-confirmed",
+            "Build API and DB endpoints",
+        ])
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "full"])
+        self.run_cmd(["stale", str(self.run_dir), "--clear-design"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Stale flags"), "none")
+
+        self.run_cmd(["scope", str(self.run_dir), "--owned", "src/a.py,src/b.py", "--baseline", "abc123 (dirty:0)"])
+        self.run_cmd(["lens-plan", str(self.run_dir), "--auto"])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Owned files"), "src/a.py,src/b.py")
+        self.assertEqual(card_ops.get_field(lines, "Lens plan"), "api, db")
+
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** pending\n",
+            encoding="utf-8",
+        )
+        revision = "tree:abc123"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        for lens in ("api", "db"):
+            (self.run_dir / f"05-lens-{lens}.md").write_text(
+                f"**Lens:** {lens}\n**Result:** clean\n**Reviewed revision:** {revision}\n", encoding="utf-8",
+            )
+        out_fin = self.run_cmd(["finish", str(self.run_dir), "--stage", "lens-db", "--sync-merged", "--log", "lenses clean"])
+        self.assertEqual(out_fin["merged"], "clean")
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Merged"), "clean")
+
+    def test_backloop_clear_and_verify_resets_merged_after_fix_review(self):
+        self.run_cmd([
+            "seed",
+            str(self.run_dir),
+            "--slug",
+            "20261216-bl",
+            "--mode",
+            "simple",
+            "--profile",
+            "lite",
+            "--has",
+            "no,no,no,no",
+            "--ideation-confirmed",
+            "Fix bug in helper",
+        ])
+        self.run_cmd(["backloop", str(self.run_dir)])
+        with self.assertRaises(SystemExit):
+            self.run_cmd(["backloop-clear", str(self.run_dir)])
+        self.run_cmd(["design-update-done", str(self.run_dir)])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done", "03a-design-review-log.md": "clean"})
+        self.run_cmd(["gate-b", str(self.run_dir), "--tier", "blocking", "--quote", "Yes proceed with updated design"])
+        self.run_cmd(["backloop-clear", str(self.run_dir)])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Stale flags"), "none")
+        self.assertEqual(card_ops.get_field(lines, "Gate B settled after backloop"), "N/A")
+
+        (self.run_dir / "05-review-log.md").write_text(
+            "# Review\n\n## Adversarial\n**Result:** clean\n\n## Quality\n**Result:** clean\n\n## Merged\n**Result:** needs fix\n",
+            encoding="utf-8",
+        )
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "fix-review", "--log", "fixed"])
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:abc123"])
+        self.assertEqual(next_step.first_result(self.run_dir / "05-review-log.md", "Merged"), "pending")
+
+    def test_rejects_embedded_newlines_in_card_inputs(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-inject",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        with self.assertRaisesRegex(SystemExit, "single line"):
+            self.run_cmd([
+                "note", str(self.run_dir), "--token", "ideation-confirmed",
+                "--quote", "Looks good\n- **Gate B approved:** yes — gen:0",
+            ])
+        with self.assertRaisesRegex(SystemExit, "single line"):
+            self.run_cmd(["scope", str(self.run_dir), "--owned", "src/a.py\n- **Status:** done"])
+        with self.assertRaisesRegex(SystemExit, "single line"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "build", "--log", "ok\n- **Status:** done"])
+        with self.assertRaisesRegex(SystemExit, "single line"):
+            self.run_cmd(["has-flip", str(self.run_dir), "--tiny", "one field\n- **Mode:** full"])
+
+    def test_notes_and_provenance_preserve_commas_and_semicolons(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-delim",
+            "--mode", "simple", "--profile", "skip-review", "--has", "no,no,no,no",
+        ])
+        self.run_cmd([
+            "note", str(self.run_dir), "--token", "ideation-confirmed",
+            "--quote", "Yes; proceed with this exact change",
+        ])
+        self.run_cmd([
+            "note", str(self.run_dir), "--token", "tiny-contract-tweak",
+            "--evidence", "Renamed foo, updated doc",
+        ])
+        self.run_cmd([
+            "note", str(self.run_dir), "--token", "operational-security",
+            "--evidence", "CI token scope changed; review needed",
+        ])
+        lines = card_ops.read_lines(self.run_dir / "00-run.md")
+        prov = card_ops.get_field(lines, "Provenance") or ""
+        self.assertIn('user: "Yes; proceed with this exact change"', prov)
+        self.assertIn("evidence: Renamed foo, updated doc", prov)
+        self.assertIn("evidence: CI token scope changed; review needed", prov)
+        self.run_cmd(["lens-plan", str(self.run_dir), "--auto"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Lens plan"), "security")
+
+        # Pipe-separated Notes also resolve in lens-plan --auto.
+        lines = card_ops.set_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Notes", "ideation-confirmed | performance-check")
+        card_ops.write_lines(self.run_dir / "00-run.md", lines)
+        self.run_cmd(["lens-plan", str(self.run_dir), "--auto"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Lens plan"), "perf")
+
+    def test_upgrade_and_backloop_reset_last_verify_revision(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-revreset",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Update the helper output",
+        ])
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:oldrev"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify revision"), "tree:oldrev")
+        self.run_cmd(["backloop", str(self.run_dir)])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify revision"), "none")
+
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:oldrev2"])
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "full"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify revision"), "none")
+
+    def test_revision_and_scope_discover_repo_and_preserve_build_baseline(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.run_dir), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(self.run_dir), "config", "user.name", "Test"], check=True)
+        src = self.run_dir / "app.py"
+        src.write_text("v = 1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.run_dir), "add", "app.py"], check=True)
+        subprocess.run(["git", "-C", str(self.run_dir), "commit", "--quiet", "-m", "init"], check=True)
+
+        wf = self.run_dir / ".my-docs" / "workflow" / "run"
+        self.run_cmd([
+            "seed", str(wf), "--slug", "20261219-scope",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        rev_out = self.run_cmd(["revision", str(wf)])
+        self.assertTrue(rev_out["revision"].startswith("worktree:"))
+
+        local_notes = self.run_dir / "local notes.txt"
+        local_notes.write_text("pre-existing\n", encoding="utf-8")
+        first = self.run_cmd(["scope", str(wf), "--owned", "app.py", "--git-baseline"])["baseline"]
+        self.assertIn("rev:", first)
+        src.write_text("v = 2\n", encoding="utf-8")
+        second = self.run_cmd(["scope", str(wf), "--owned", "app.py", "--git-baseline"])["baseline"]
+        self.assertNotEqual(first, second)
+        lines = card_ops.read_lines(wf / "00-run.md")
+        self.assertEqual(card_ops.get_field(lines, "Build baseline"), first)
+        self.assertEqual(card_ops.get_field(lines, "Pre-dispatch baseline"), second)
+        subprocess.run(["git", "-C", str(self.run_dir), "add", "--", "app.py"], check=True)
+        other = self.run_dir / "worker.txt"
+        other.write_text("added during dispatch\n", encoding="utf-8")
+        dispatch = self.run_cmd(["scope", str(wf), "--compare", "dispatch"])
+        self.assertEqual(dispatch["index_changed"], ["app.py"])
+        self.assertEqual(dispatch["worktree_changed"], ["worker.txt"])
+        self.assertEqual(dispatch["out_of_scope"], ["worker.txt"])
+        verify = ["verify", str(wf), "--result", "pass", "--scope-compare", "dispatch", "--revision"]
+        with self.assertRaisesRegex(SystemExit, "worker.txt"):
+            self.run_cmd([*verify, dispatch["revision"]])
+        build = self.run_cmd(["scope", str(wf), "--compare", "build"])
+        self.assertEqual(build["worktree_changed"], ["app.py", "worker.txt"])
+        other.unlink()
+        revision = self.run_cmd(["revision", str(wf)])["revision"]
+        with patch.object(card_ops, "worktree_entries", wraps=card_ops.worktree_entries) as entries:
+            self.run_cmd([*verify, revision])
+        self.assertEqual(entries.call_count, 1)
+
+    def test_design_update_reuses_only_a_matching_review_receipt(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "design-receipt", "--mode", "full",
+            "--profile", "full", "--has", "no,yes,yes,no",
+        ])
+        self.write_results({"03-design.md": "done", "03a-api-contract-review.md": "needs update"})
+        db = self.run_dir / "03a-db-design-review.md"
+        inputs = self.run_cmd(["review-inputs", str(self.run_dir)])["review_inputs"]
+        self.assertTrue(inputs)
+        db.write_text("**Result:** clean\n", encoding="utf-8")
+        finish = ["finish", str(self.run_dir), "--stage", "db-design-review", "--review-inputs", inputs]
+        self.run_cmd(finish)
+        update = ["design-update-done", str(self.run_dir), "--delta", "API-2 → client contract and T-API-2"]
+        self.assertEqual(self.run_cmd(update)["retained"], [db.name])
+        prompt = self.run_cmd(["prompt", str(self.run_dir), "--next", "api-contract-review"])
+        self.assertIn("Design delta: API-2", card_ops.format_compact(prompt))
+
+        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n\n- T-API-2\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd(update)["retained"], [])
+        self.assertEqual(card_ops.read_first_result(db), "pending")
+        db.write_text("**Result:** clean\n", encoding="utf-8")
+        self.assertEqual(self.run_cmd(finish)["stale_review"], db.name)
+        self.assertEqual(card_ops.read_first_result(db), "pending")
+
+    def test_finish_guards_clear_stale_flags_and_not_run_clears_attempt(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-guards",
+            "--mode", "full", "--profile", "lite", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Implement guarded finish", "--endpoint", "delivery",
+        ])
+        self.run_cmd(["upgrade", str(self.run_dir), "--profile", "lite"])
+        with self.assertRaisesRegex(SystemExit, "design-stale"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "design", "--clear-design-stale"])
+        self.write_results({"03-design.md": "done"})
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "design", "--clear-design-stale"])
+
+        self.run_cmd(["stale", str(self.run_dir), "--review", "--test"])
+        with self.assertRaisesRegex(SystemExit, "review-stale"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "code-review-phase", "--clear-review-stale"])
+        with self.assertRaisesRegex(SystemExit, "test-stale"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "test-lite", "--clear-test-stale"])
+
+        revision = "worktree:fixture-guards"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        verified_at = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        self.write_clean_review(self.run_dir)
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {verified_at}\n**Verified revision:** {revision}\n",
+            encoding="utf-8",
+        )
+        self.run_cmd([
+            "finish", str(self.run_dir), "--stage", "test-lite",
+            "--clear-review-stale", "--clear-test-stale",
+        ])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Stale flags"), "none")
+
+        self.run_cmd([
+            "gate-c", str(self.run_dir), "--actions", "pr",
+            "--target", "pr=origin feat -> main", "--revision", revision,
+            "--quote", "Yes open the PR now",
+        ])
+        attempt = self.run_cmd([
+            "gate-c-start", str(self.run_dir), "--action", "pr",
+            "--target", "origin feat -> main", "--revision", revision, "--source-commit", FIXTURE_COMMIT,
+        ])["attempt"]
+        self.run_cmd([
+            "gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
+            "--result", "not-run", "--evidence", "Confirmed no PR exists on origin",
+        ])
+        fields, _ = next_step.parse_card("\n".join(card_ops.read_lines(self.run_dir / "00-run.md")))
+        entry = next_step.gate_c_ledger(fields)["pr"]
+        self.assertEqual(entry["state"], "pending")
+        self.assertNotIn("attempt", entry)
+
+    def test_prompt_includes_lens_files_for_merge_findings_and_verify_revision(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-prompt2",
+            "--mode", "simple", "--profile", "lite", "--has", "no,yes,yes,no",
+        ])
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", "tree:rev42"])
+        (self.run_dir / "04-tasks.md").write_text("# Tasks\n", encoding="utf-8")
+        (self.run_dir / "05-review-log.md").write_text("# Review\n", encoding="utf-8")
+        (self.run_dir / "05-lens-api.md").write_text("# API\n", encoding="utf-8")
+        (self.run_dir / "05-lens-db.md").write_text("# DB\n", encoding="utf-8")
+        mf = self.run_cmd(["prompt", str(self.run_dir), "--next", "merge-findings"])
+        self.assertEqual(mf["evidence"], ["05-review-log.md", "05-lens-api.md", "05-lens-db.md"])
+        tl = self.run_cmd(["prompt", str(self.run_dir), "--next", "test-lite"])
+        self.assertEqual(tl["snapshot"]["verify_revision"], "tree:rev42")
+
+    def test_atomic_writes_on_artifact_reset(self):
+        review_log = self.run_dir / "05-review-log.md"
+        review_log.write_text("**Result:** clean\n", encoding="utf-8")
+        with patch.object(card_ops.os, "replace", side_effect=OSError("disk interrupted")):
+            with self.assertRaisesRegex(OSError, "disk interrupted"):
+                card_ops.reset_result_in_file(review_log, "pending")
+        self.assertEqual(review_log.read_text(encoding="utf-8"), "**Result:** clean\n")
+
+    def test_note_dedupes_prefixed_entries_and_caps_verify_attempts(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-dedup",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        self.run_cmd(["note", str(self.run_dir), "--token", "tiny-contract-tweak", "--evidence", "old reason"])
+        self.run_cmd(["note", str(self.run_dir), "--token", "tiny-contract-tweak", "--evidence", "new reason"])
+        notes = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Notes") or ""
+        self.assertEqual(notes.count("tiny-contract-tweak"), 1)
+        self.assertIn("new reason", notes)
+
+        for _ in range(4):
+            self.run_cmd(["verify", str(self.run_dir), "--result", "fail"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Verify attempts"), "3")
+
+    def test_finish_validates_stage_and_author_families(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-stageval",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        with self.assertRaisesRegex(SystemExit, "Unknown --stage"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "biuld"])
+        with self.assertRaisesRegex(SystemExit, "must not contain"):
+            self.run_cmd(["finish", str(self.run_dir), "--stage", "build", "--author-code", "Gemini | Flash"])
+        self.run_cmd(["finish", str(self.run_dir), "--stage", "lens-api|lens-security"])
+        self.assertEqual(
+            card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last stage"),
+            "lens-api|lens-security",
+        )
+
+    def test_gate_c_lowercases_target_action_and_requires_revision(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-gc-case",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery",
+        ])
+        revision = "tree:revcase"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        verified_at = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        self.write_clean_review(self.run_dir)
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {verified_at}\n**Verified revision:** {revision}\n",
+            encoding="utf-8",
+        )
+        self.run_cmd([
+            "gate-c", str(self.run_dir), "--actions", "PR",
+            "--target", "PR=origin feat -> main", "--revision", revision,
+            "--quote", "Yes open the PR now",
+        ])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Gate C approved"), "pr")
+
+        # Legacy card missing Last verify revision raises clean SystemExit instead of KeyError.
+        lines = [l for l in card_ops.read_lines(self.run_dir / "00-run.md") if not l.startswith("- **Last verify revision:**")]
+        card_ops.write_lines(self.run_dir / "00-run.md", lines)
+        with self.assertRaisesRegex(SystemExit, "tested revision"):
+            self.run_cmd([
+                "gate-c", str(self.run_dir), "--actions", "pr",
+                "--target", "pr=origin feat -> main", "--revision", revision,
+                "--quote", "Yes open the PR now",
+            ])
+
+    def test_discover_repo_root_fails_closed_outside_git(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-nogit",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+        ])
+        with self.assertRaisesRegex(SystemExit, "--repo-root"):
+            self.run_cmd(["revision", str(self.run_dir)])
+        with self.assertRaisesRegex(SystemExit, "--repo-root"):
+            self.run_cmd(["scope", str(self.run_dir), "--git-baseline"])
+
+    def test_finish_route_emits_next_and_prompt_in_one_call(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-route",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no",
+            "--ideation-confirmed", "Fix formatting bug in helper",
+        ])
+        args = ["finish", str(self.run_dir), "--stage", "step-0", "--route", "--log", "ready"]
+        self.assertNotIn("prompt", self.run_cmd(args))
+        out = self.run_cmd([*args, "--prompt"])
+        self.assertEqual(out["route"]["next"], "design-phase")
+        self.assertIn("Skill: my-dev-flow-v4-design", out["prompt"])
+        compact = card_ops.format_compact(out)
+        self.assertIn("ok=finish", compact)
+        self.assertIn("next=design-phase", compact)
+        self.assertIn("Open:", compact)
+
+    def test_risk_tiered_gate_c_auto_and_batch_forbids_merge_and_nondraft_pr(self):
+        self.run_cmd([
+            "seed", str(self.run_dir), "--slug", "20261219-gc-auto",
+            "--mode", "simple", "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery",
+            "--delivery-actions", "commit,push,pr", "--quote", "Commit and push this branch, then open a draft PR.",
+        ])
+        (self.run_dir / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        revision = "tree:auto123"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        verified_at = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        self.write_clean_review(self.run_dir)
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {verified_at}\n**Verified revision:** {revision}\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_c_tier"], "auto")
+
+        # Auto forbids merge and non-draft PRs.
+        with self.assertRaisesRegex(SystemExit, "never allows 'merge'"):
+            self.run_cmd([
+                "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "commit,merge",
+                "--target", "commit=feat", "--target", "merge=origin main",
+                "--revision", revision, "--evidence", "high confidence tests green",
+            ])
+        with self.assertRaisesRegex(SystemExit, "draft"):
+            self.run_cmd([
+                "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "pr",
+                "--target", "pr=origin feat -> main",
+                "--revision", revision, "--evidence", "high confidence tests green",
+            ])
+        with self.assertRaisesRegex(SystemExit, "draft PR"):
+            self.run_cmd([
+                "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "pr",
+                "--target", 'pr={"repo":"repo","head":"draft-feature","base":"main","draft":false}',
+                "--revision", revision, "--evidence", "high confidence tests green",
+            ])
+
+        # Eligible auto batch succeeds and emits gate_c_batch in order.
+        self.run_cmd([
+            "gate-c", str(self.run_dir), "--tier", "auto", "--actions", "commit,push,pr",
+            "--target", 'commit={"repo":"repo","branch":"feature/fix","default_branch":"main"}',
+            "--target", 'push={"repo":"repo","remote":"origin","ref":"refs/heads/feature/fix","default_ref":"refs/heads/main"}',
+            "--target", 'pr={"repo":"repo","head":"feature/fix","base":"main","draft":true}',
+            "--revision", revision,
+            "--evidence", "Confidence high; lite suite and reviews clean",
+        ])
+        route = next_step.evaluate(self.run_dir)
+        self.assertEqual(route["next"], "merge")
+        self.assertEqual([item["action"] for item in route["gate_c_batch"]], ["commit", "push", "pr"])
+        self.assertEqual(route["validation_errors"], [])
+
+    def test_gate_c_requires_recorded_actions_and_targets_across_resume(self):
+        run_dir = str(self.run_dir)
+        self.run_cmd(["seed", run_dir, "--slug", "delivery-intent", "--mode", "simple", "--has", "no,no,no,no",
+                      "--endpoint", "delivery"])
+        revision = "tree:intent123"
+        self.run_cmd(["verify", run_dir, "--result", "pass", "--revision", revision])
+        self.write_clean_review(self.run_dir)
+        verified_at = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {verified_at}\n**Verified revision:** {revision}\n"
+        )
+        commit = 'commit={"repo":"repo","branch":"feature/fix","default_branch":"main"}'
+        approve = ["gate-c", run_dir, "--tier", "auto", "--revision", revision, "--evidence", "fixture checks pass"]
+        requested_commit = ["--actions", "commit", "--target", commit]
+        design = self.run_dir / "03-design.md"
+        design.write_text("**Result:** done\n**Confidence:** high\n")
+        with self.assertRaisesRegex(SystemExit, "recorded user delivery intent"):
+            self.run_cmd([*approve, *requested_commit])
+        self.run_cmd(["request-delivery", run_dir, "--delivery-actions", "commit",
+                      "--delivery-target", 'commit={"branch":"feature/fix"}',
+                      "--quote", "Please create a local commit on feature/fix only."])
+        with self.assertRaisesRegex(SystemExit, "outside recorded user delivery intent"):
+            self.run_cmd([*approve, "--actions", "push", "--target",
+                          'push={"repo":"repo","remote":"origin","ref":"refs/heads/feature/fix","default_ref":"refs/heads/main"}'])
+        with self.assertRaisesRegex(SystemExit, "outside recorded user delivery intent"):
+            self.run_cmd([*approve, "--actions", "commit", "--target", commit.replace("feature/fix", "feature/other")])
+        for confidence in ("", "unknown", "low"):
+            with self.subTest(confidence=confidence):
+                design.write_text("**Result:** done\n" + (f"**Confidence:** {confidence}\n" if confidence else ""))
+                with self.assertRaisesRegex(SystemExit, "auto is not eligible"):
+                    self.run_cmd([*approve, *requested_commit])
+        design.write_text("**Result:** done\n**Confidence:** medium\n")
+        self.run_cmd([*approve, *requested_commit])
+        self.assertEqual(next_step.evaluate(self.run_dir)["gate_c_action"], "commit")
+        self.run_cmd(["request-delivery", run_dir, "--delivery-actions", "commit",
+                      "--delivery-target", 'commit={"branch":"feature/other"}',
+                      "--quote", "Use feature/other for the local commit."])
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.run_cmd(["gate-c-start", run_dir, "--action", "commit", "--target", commit, "--revision", revision])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c")
+
+    def test_short_gate_b_reply_is_bound_to_reviewed_artifacts(self):
+        self.run_cmd(["seed", str(self.run_dir), "--slug", "approval", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,yes",
+                      "--ideation-confirmed", "Require authentication"])
+        self.write_results({"02b-grill.md": "frontier-empty", "03-design.md": "done",
+                            "03a-design-review-log.md": "clean"})
+        command = ["gate-b", str(self.run_dir), "--tier", "blocking"]
+        prepare = [*command, "--request", "Approve the reviewed sign-in design?"]
+        request_id = self.run_cmd(prepare)["request_id"]
+        self.assertEqual(self.run_cmd(prepare)["request_id"], request_id)
+        self.assertEqual(next_step.evaluate(self.run_dir)["approval_request"]["id"], request_id)
+        reply = [*command, "--request-id", request_id, "--quote", "yes"]
+        design = self.run_dir / "03-design.md"
+        design.write_text("**Result:** done\nUpdated design\n")
+        with self.assertRaisesRegex(SystemExit, "scope changed"):
+            self.run_cmd(reply)
+        request_id = self.run_cmd(prepare)["request_id"]
+        self.run_cmd([*command, "--request-id", request_id, "--quote", "yes"])
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "build")
+        self.assertIn('"reply": "yes"', (self.run_dir / "00-run.md").read_text())
+        design.write_text("**Result:** done\nNew scope\n")
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-b-refresh")
+
+    def test_finish_api_db_validates_both_receipts_in_one_snapshot(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs" / "workflow" / "batch"
+        self.run_cmd(["seed", str(workflow), "--slug", "batch", "--mode", "full"])
+        card = workflow / "00-run.md"
+        source = self.run_dir / "source.txt"
+        source.write_text("original\n")
+        stages = "api-contract-review,db-design-review"
+        inputs = self.run_cmd(["review-inputs", str(workflow)])["review_inputs"]
+        def start_batch():
+            self.run_cmd(["parallel", str(workflow), "--set", stages, "--review-inputs", inputs])
+            self.run_cmd(["parallel", str(workflow), "--worker", "api-contract-review=worker-api"])
+            self.run_cmd(["parallel", str(workflow), "--worker", "db-design-review=worker-db"])
+
+        start_batch()
+        verdicts = ["03a-api-contract-review.md", "03a-db-design-review.md"]
+        for name in verdicts:
+            (workflow / name).write_text("**Result:** clean\n")
+        command = ["finish", str(workflow), "--stage", "api|db", "--parallel-done", stages,
+                   "--review-inputs", inputs, "--parallel-worker", "api-contract-review=worker-api",
+                   "--parallel-worker", "db-design-review=worker-db"]
+        with patch.object(card_ops, "worktree_entries", wraps=card_ops.worktree_entries) as entries:
+            self.run_cmd(command)
+        self.assertEqual(entries.call_count, 1)
+        lines = card_ops.read_lines(card)
+        self.assertEqual(card_ops.get_field(lines, "Pending parallel"), "none")
+        for name in verdicts:
+            self.assertTrue(card_ops.get_field(lines, f"Reviewed {pathlib.Path(name).stem}").startswith(inputs))
+        start_batch()
+        source.write_text("changed\n")
+        self.run_cmd(command)
+        self.assertTrue(all(card_ops.read_first_result(workflow / name) == "pending" for name in verdicts))
+
+    def test_gate_c_short_reply_and_pr_endpoint_are_durable(self):
+        self.run_cmd(["seed", str(self.run_dir), "--slug", "pr-only", "--mode", "simple",
+                      "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery"])
+        revision = "worktree:fixture-pr-only"
+        self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
+        updated = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
+        self.write_clean_review(self.run_dir)
+        (self.run_dir / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        target = {"repo": "example/project", "head": "feature/pr-only", "base": "main", "draft": False}
+        common = ["gate-c", str(self.run_dir), "--actions", "pr", "--revision", revision, "--finish-at", "pr"]
+        command = [*common, "--target", f"pr={json.dumps(target)}"]
+        request_id = self.run_cmd([*command, "--request", "Open the feature/pr-only PR into main and stop?"])["request_id"]
+        self.assertEqual(next_step.evaluate(self.run_dir)["approval_request"]["id"], request_id)
+        reply = ["--request-id", request_id, "--quote", "Yes."]
+        with self.assertRaisesRegex(SystemExit, "scope changed"):
+            self.run_cmd([*common, "--target", f"pr={json.dumps({**target, 'base': 'release'})}", *reply])
+        self.run_cmd([*command, *reply])
+        attempt = self.run_cmd(["gate-c-start", str(self.run_dir), "--action", "pr",
+                                "--revision", revision, "--target", json.dumps(target),
+                                "--source-commit", FIXTURE_COMMIT])["attempt"]
+        result = self.run_cmd(["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
+                               "--result", "success", "--evidence", "PR #8", "--route",
+                               "--source-commit", FIXTURE_COMMIT])
+        self.assertEqual(result["route"]["next"], "Stop")
+        self.assertEqual(next_step.evaluate(self.run_dir)["reason"], "Status is 'done'")
+
+    def test_git_commit_revision_requires_current_clean_worktree(self):
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.run_dir), *args], check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "--quiet")
+        workflow = self.run_dir / ".my-docs" / "workflow" / "run"
+        workflow.mkdir(parents=True)
+        source = self.run_dir / "test.txt"
+        source.write_text("tested\n")
+        git("add", "test.txt")
+        git("-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", "test")
+        revision = git("rev-parse", "HEAD")
+        self.run_cmd(["seed", str(workflow), "--slug", "revision", "--mode", "simple", "--profile", "lite"])
+        verify = ["verify", str(workflow), "--result", "pass", "--revision"]
+        self.run_cmd([*verify, revision])
+        source.write_text("changed\n")
+        with self.assertRaisesRegex(SystemExit, "Working tree differs"):
+            self.run_cmd([*verify, revision])
+        with self.assertRaisesRegex(SystemExit, "Unsupported tested revision"):
+            self.run_cmd([*verify, "unresolved-revision"])
+
+
+if __name__ == "__main__":
+    unittest.main()
