@@ -36,4 +36,8 @@ For an unexpected failure in Build, `fix-tests`, or a Verify retry, append a row
 2. State one hypothesis and run the smallest diagnostic that can confirm or disprove it.
 3. Fix the supported cause within scope, then rerun the failing check and stage Verify (TDD cycle for behavior changes).
 
+When accepting a review or test failure, use `finish --failure-kind regression|environment|pre-existing|undetermined --failure-id <stable-check-or-finding-id> --failure-evidence "<observation and evidence reference>"`. Use the same ID when the issue recurs. Classify blocked checks even if the worker could not complete the stage.
+
+The router pauses after three failing outcomes for the same stage and ID in a Gate B generation, even if intervening fixes pass Verify. Environment, pre-existing, and undetermined failures pause for diagnosis. Run `retry-failure --stage <id> --id <check-or-finding> --evidence "<resolution>"` after resolving the blocker. At the cap, also pass `--quote "<user direction authorizing another cycle>"`. Follow the returned route.
+
 Plan corrections, slice completion evidence, and cross-slice checks adapted from [Superpowers executing-plans](https://github.com/obra/superpowers/blob/main/skills/executing-plans/SKILL.md#the-task-loop).

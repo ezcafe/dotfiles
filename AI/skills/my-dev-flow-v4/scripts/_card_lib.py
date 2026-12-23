@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import datetime as dt
+from functools import lru_cache
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -13,7 +16,11 @@ import stat
 import tempfile
 from typing import Any, Iterable
 
+from _evidence import evidence_hints, reading_plan
+from _policy import load_policy
+
 WORKFLOW_ID = "my-dev-flow-v4"
+
 
 SKILL_MAP: dict[str, str] = {
     "ideation": "my-dev-flow-v4-design",
@@ -44,8 +51,11 @@ SKILL_MAP: dict[str, str] = {
     "test-lite": "my-dev-flow-v4-test",
     "merge": "my-dev-flow-v4-merge",
     "gate-b": "parent-inline",
+    "model-plan": "parent-inline",
     "gate-b-refresh": "parent-inline",
     "writer-reconcile": "parent-inline",
+    "review-reconcile": "parent-inline",
+    "dispatch-reconcile": "parent-inline",
     "gate-c": "parent-inline",
     "gate-c-reconcile": "parent-inline",
     "finish-local": "parent-inline",
@@ -58,6 +68,11 @@ SUBFLOW_STAGE_SKILL: dict[str, str] = {
 }
 
 ALL_LENS_IDS = {"api", "db", "security", "perf", "memory"}
+try:
+    POLICY = load_policy((set(SUBFLOW_STAGE_SKILL) - {"api|db"}) | {"lens-" + x for x in ALL_LENS_IDS})
+except (ValueError, OSError) as exc:
+    raise SystemExit(f"Invalid v4 policy: {exc}") from exc
+
 VALID_MODES = {"simple", "full"}
 VALID_PROFILES = {"full", "lite", "skip-review"}
 VALID_HAS = {"yes", "no", "unknown"}
@@ -83,6 +98,101 @@ DESIGN_REVIEW_OUTPUTS = {
 }
 WRITER_STAGES = {"build", "fix-review", "fix-tests"}
 DESIGN_VERDICTS = {"clean", "skipped", "needs update", "needs more tests"}
+MILESTONES = ("plan", "design-review", "gate-b")
+REPAIR_LIMIT = 3
+TEST_STAGES = {"smoke", "test-full", "test-lite"}
+CODE_REVIEW_SECTIONS = {
+    "adversarial": ("Adversarial",),
+    "quality": ("Quality",),
+    "code-review-phase": ("Adversarial", "Quality"),
+    "merge-findings": ("Merged",),
+}
+
+
+def is_evidence_stage(stage: str) -> bool:
+    return stage in TEST_STAGES or stage in CODE_REVIEW_SECTIONS or (
+        stage.startswith("lens-") and stage[5:] in ALL_LENS_IDS
+    )
+
+
+def stage_receipt(stage: str) -> str:
+    return (
+        "writer" if stage in WRITER_STAGES
+        else "design-review" if stage in DESIGN_REVIEW_OUTPUTS
+        else "gate-c" if stage == "merge"
+        else "evidence" if is_evidence_stage(stage)
+        else "stage"
+    )
+
+
+def skill_root() -> pathlib.Path:
+    return pathlib.Path(__file__).resolve().parents[2]
+
+
+_command = ContextVar("command", default=None)
+
+
+@contextmanager
+def command_scope():
+    """Reuse immutable skill inputs only for one top-level invocation."""
+    token = _command.set({})
+    try:
+        yield
+    finally:
+        _command.reset(token)
+
+
+def skill_revision() -> str:
+    cache = _command.get()
+    if cache is None:
+        return _skill_revision()
+    if "revision" not in cache:
+        cache["revision"] = _skill_revision()
+    return cache["revision"]
+
+
+def _skill_revision() -> str:
+    root = skill_root()
+    packages = set(SKILL_MAP.values()) - {"parent-inline"}
+    packages.add(WORKFLOW_ID)
+    files = sorted(
+        path.relative_to(root).as_posix()
+        for package in packages
+        for path in (root / package).rglob("*")
+        if path.is_file() and path.suffix in {".md", ".py", ".json"}
+        and path.relative_to(root / package).parts[0] != "evals"
+        and not path.name.startswith("test_")
+    )
+    return artifact_fingerprint(root, files)
+
+
+def binding_error(run_dir: pathlib.Path, fields: dict[str, str]) -> str | None:
+    binding = card_json_object(fields, "run binding")
+    if not binding:
+        return None
+    if binding.get("run_dir") != str(run_dir.resolve()):
+        return "Run directory binding changed"
+    if not isinstance(binding.get("worktree"), str):
+        return "Invalid worktree binding"
+    worktree = pathlib.Path(binding["worktree"])
+    if not run_dir.resolve().is_relative_to(worktree) or not (worktree / ".git").exists():
+        return "Original Git worktree is unavailable"
+    if binding.get("skill_root") != str(skill_root()) or binding.get("skill_revision") != skill_revision():
+        return "Use the original v4 skill root and revision to resume"
+    return None
+
+
+def evidence_dispatch(fields: dict[str, str]) -> dict:
+    dispatch = card_json_object(fields, "evidence dispatch")
+    if dispatch and (
+        not all(isinstance(dispatch.get(key), str) and dispatch[key] for key in
+                ("id", "stage", "revision", "inputs"))
+        or not isinstance(dispatch.get("worker"), str)
+        or not is_evidence_stage(dispatch["stage"])
+        or dispatch.get("bundle") not in ([], ["code-review-phase", "test-lite"])
+    ):
+        raise ValueError("Invalid evidence dispatch")
+    return dispatch
 
 
 def artifact_fingerprint(run_dir: pathlib.Path, names: Iterable[str]) -> str:
@@ -205,6 +315,12 @@ def clean_token(raw: str, *, lower: bool = True) -> str:
 
 
 def parse_card(text: str) -> tuple[dict[str, str], list[str]]:
+    fields, log = _parse_card(text)
+    return fields.copy(), log.copy()
+
+
+@lru_cache(maxsize=4)
+def _parse_card(text: str):
     fields: dict[str, str] = {}
     run_log: list[str] = []
     in_run_log = False
@@ -460,6 +576,18 @@ _DESIGN_UPDATE_FINDINGS = {
 }
 _LARGE_EVIDENCE_BYTES = 16 * 1024
 
+DESIGN_WRITES = {
+    "ideation": (_IDEA,),
+    "gate-a": ("01a-gate-a.md",),
+    "skim": (_SKIM,),
+    "analyze": (_ANALYSIS,),
+    "grill": (_GRILL,),
+    "design": (_DESIGN, _TASKS),
+    "design-phase": (_ANALYSIS, _GRILL, _DESIGN, _TASKS),
+    "design-update": (_DESIGN, _TASKS),
+    "fix-tdd-plan": (_TASKS,),
+}
+
 PROMPT_INPUTS: dict[str, tuple[str, ...]] = {
     "ideation": (_IDEA,),
     "gate-a": (_IDEA,),
@@ -531,6 +659,7 @@ def build_prompt_payload(
     bundle: tuple[str, ...] | list[str] = (),
     evidence_refs: tuple[str, ...] | list[str] = (),
     context_graph: str | None = None,
+    persist_index: bool = False,
 ) -> dict[str, Any]:
     card = run_dir / "00-run.md"
     if not card.is_file():
@@ -540,6 +669,9 @@ def build_prompt_payload(
     if mismatch := workflow_mismatch(fields):
         raise SystemExit(mismatch)
     skill, opens = resolve_stage_target(nxt)
+    for member in bundle:
+        if member != nxt:
+            opens.extend(resolve_stage_target(member)[1])
     snap: dict[str, str] = {
         "slug": get_field(lines, "Slug") or "",
         "mode": get_field(lines, "Mode") or "",
@@ -549,6 +681,8 @@ def build_prompt_payload(
         "status": get_field(lines, "Status") or "running",
     }
     stage = "lens" if nxt.startswith("lens-") else nxt
+    if fields.get("micro plan"):
+        snap["micro"] = "D1 only"
     optional_map: list[tuple[str, str]] = []
     if stage not in {"ideation", "gate-a", "skim", "analyze"}:
         optional_map.append(("stale", "Stale flags"))
@@ -596,12 +730,10 @@ def build_prompt_payload(
         if val and val.lower() not in {"none", "n/a", "design: none | code: none"}:
             snap[key] = val
     if stage in WRITER_STAGES:
-        fields = {"writer attempt": get_field(lines, "Writer attempt") or "{}"}
         attempt = writer_attempt(fields)
         if attempt.get("stage") == stage:
             snap["writer_attempt"] = attempt["id"]
     if stage in DESIGN_REVIEW_OUTPUTS:
-        fields = {"design review dispatch": get_field(lines, "Design review dispatch") or "{}"}
         dispatch = card_json_object(fields, "design review dispatch")
         if dispatch.get("stage") == stage:
             snap["review_dispatch"] = dispatch["id"]
@@ -610,22 +742,32 @@ def build_prompt_payload(
             inputs = get_field(lines, "Parallel review inputs")
             if inputs and inputs != "none":
                 snap["review_inputs"] = inputs
+    dispatch = card_json_object(fields, "design dispatch") or evidence_dispatch(fields)
+    if dispatch.get("stage") == nxt:
+        snap.update(dispatch_id=dispatch["id"], dispatch_inputs=dispatch["inputs"],
+                    acceptance_schema=fields.get("acceptance schema", "1"))
+        if dispatch["worker"]:
+            snap["dispatch_worker"] = dispatch["worker"]
 
-    evidence = [name for name in PROMPT_INPUTS[stage] if (run_dir / name).is_file()]
-    if stage == "merge-findings":
-        evidence.extend(sorted(p.name for p in run_dir.glob("05-lens-*.md") if p.is_file()))
+    evidence = prompt_inputs(run_dir, stage, bundle)
+    if nxt in split_tokens_preserve_case(fields.get("pending parallel")):
+        if parallel_attempt := fields.get("parallel attempt"):
+            snap["parallel_attempt"] = parallel_attempt
     active_findings = [
         name for name in evidence
         if stage in {"design-update", "fix-tdd-plan"} and name in _DESIGN_UPDATE_FINDINGS
         and first_result(run_dir / name) == _DESIGN_UPDATE_FINDINGS[name]
     ]
-    references = {}
-    for item in evidence_refs:
-        identifier, _, location = require_single_line(item, "--evidence-ref").partition("=")
-        name, _, section = location.partition("#")
-        if not identifier or name not in evidence or not section or identifier in references:
-            raise SystemExit("--evidence-ref requires a unique ID=<stage evidence file>#<section or check ID>")
-        references[identifier] = location
+    references = validate_refs(evidence_refs, evidence)
+    hints = evidence_hints(run_dir, stage, evidence, fields, card_json_object(fields, "open failures"))
+    for key, location in hints.items():
+        references.setdefault(key, location)
+    budgets = POLICY["simple_evidence_tokens" if fields.get("mode") == "simple" else "initial_evidence_tokens"]
+    budget = max(budgets.get(part, budgets["default"]) for part in bundle or [stage])
+    sizes = {name: (run_dir / name).stat().st_size for name in evidence}
+    over_budget = sum(sizes.values()) > budget * 4
+    large = [name for name, size in sizes.items() if size >= _LARGE_EVIDENCE_BYTES or over_budget]
+    reading = reading_plan(run_dir, evidence, references, active_findings, budget, persist=persist_index) if large else None
     return {
         "ok": True,
         "action": "prompt",
@@ -636,27 +778,45 @@ def build_prompt_payload(
         "open": opens,
         "evidence": evidence,
         "active_findings": active_findings,
-        "large_evidence": [name for name in evidence if (run_dir / name).stat().st_size >= _LARGE_EVIDENCE_BYTES],
-        "context_graph": context_graph if stage not in {"gate-a", "merge-findings", "merge"} else None,
+        "initial_evidence_tokens": budget,
+        "large_evidence": large,
+        "reading_plan": reading,
+        "repo_map": (run_dir / "repo-map.txt").is_file() and stage not in {"ideation", "merge-findings", "merge"},
+        "context_graph": context_graph if bundle or stage not in {"gate-a", "merge-findings", "merge"} else None,
         "snapshot": snap,
         "bundle": bundle,
         "references": references,
+        "binding": card_json_object(fields, "run binding"),
     }
 
 
 def format_prompt_block(out: dict[str, Any]) -> str:
     s = out["snapshot"]
     lines = [
-        f"Skill: {out['skill']} ({out['skill_md']}) | Next: {out['next']} | Run: {out['run_dir']}",
+        f"Skill: {out['skill_md']} | Next: {out['next']} | Run: {out['run_dir']}",
         f"Card: slug={s['slug']} | mode={s['mode']} | profile={s['profile']} | gen={s['gen']} | status={s['status']} | has={s['has']}",
         f"Open: {', '.join(out['open'])}",
     ]
+    repeated = set()
+    if out.get("assignment"):
+        repeated.update({"dispatch_id", "writer_attempt", "review_dispatch", "parallel_attempt"})
+        if out["next"] in WRITER_STAGES:
+            repeated.add("owned_files")
     extras = [f"{k}={s[k]}" for k in (
-        "stale", "lens_plan", "verify_revision", "owned_files", "baseline", "writer_attempt",
-        "review_dispatch", "review_inputs", "confidence", "tiny_contract_tweak"
-    ) if k in s]
+        "micro", "stale", "lens_plan", "verify_revision", "owned_files", "baseline", "writer_attempt",
+        "review_dispatch", "review_inputs", "confidence", "tiny_contract_tweak",
+        "dispatch_id", "dispatch_worker", "dispatch_inputs", "acceptance_schema", "parallel_attempt"
+    ) if k in s and k not in repeated]
     if extras:
         lines.append("Active: " + " | ".join(extras))
+    if assignment := out.get("assignment"):
+        config = out["launch"]
+        lines.append(f"Launch: {config['runtime']} / {config['model']} / {config['effort']}")
+        lines.append(f"Attempt: {assignment['attempt']} | Writes: {assignment['writes']}")
+        if out["next"] == "build":
+            lines.append(f"Specialist slots: {assignment['delegation']}")
+    if binding := out["binding"]:
+        lines.append(f"Workspace: {binding['worktree']} | Skill root: {binding['skill_root']}")
     if s.get("design_delta"):
         lines.append("Design delta: " + s["design_delta"])
     findings = out["active_findings"]
@@ -667,19 +827,55 @@ def format_prompt_block(out: dict[str, Any]) -> str:
         lines.append("Evidence (relative to Run): " + ", ".join(references))
     if out["references"]:
         lines.append("Evidence IDs: " + " | ".join(f"{key}={value}" for key, value in out["references"].items()))
+    if out.get("source_locations"):
+        lines.append("Symbol/import hints in .source-index.json (verify in current source).")
+    if out.get("check_order"):
+        lines.append("Check priority (keep prerequisites and all checks): " + ", ".join(out["check_order"][:10]))
+    if out.get("repo_map"):
+        lines.append("Discovery: repo-map.txt (cached paths only, verify in source).")
     if out["context_graph"]:
         lines.append(f"Context graph: {out['context_graph']}")
     if out["bundle"]:
         lines.append("Bundle: " + " → ".join(out["bundle"]) + "; apply each stage's guards.")
     if out["large_evidence"]:
+        if ranges := out["reading_plan"]["ranges"]:
+            lines.append("Start here: " + ", ".join(
+                f"{r['file']}:{r['start']}-{r['end']}" for r in ranges))
         lines.append(
-            f"Index before reading large inputs ({', '.join(out['large_evidence'])}): "
-            "my-dev-flow-v4/scripts/evidence-index.py <file>; load sections by line range."
+            f"Index only for missing coverage ({', '.join(out['large_evidence'])}): "
+            f"my-dev-flow-v4/scripts/evidence-index.py <file>; start with ~{out['initial_evidence_tokens']} tokens "
+            "by line range, then expand for full coverage."
         )
-    scope = "stay within the bundle" if out["bundle"] else "stay in this skill"
+    scope = (
+        "stay within the bundle" if out["bundle"]
+        else "stop after the assigned stage" if s.get("dispatch_id") or out.get("assignment")
+        else "stay in this skill"
+    )
     lines.append(
-        "Rules: use the snapshot; read relevant evidence only, expanding to cover stage checks. "
-        f"Ground external claims in primary docs; {scope}; do not open my-dev-flow-v4/SKILL.md "
-        "or write parent-only 00-run.md fields; return Result, After signals, Stop reason, Skipped/Risks, Blocked."
+        f"Rules: {scope}. Expand evidence for coverage. Use primary external docs. "
+        "Never open parent SKILL.md or edit parent fields. Return Result, Failure (stable ID, class, proof), "
+        "After signals, Stop reason, Skipped/Risks, Blocked."
     )
     return "\n".join(lines)
+
+
+def validate_refs(evidence_refs, evidence):
+    references = {}
+    for item in evidence_refs:
+        identifier, _, location = require_single_line(item, "--evidence-ref").partition("=")
+        name, _, section = location.partition("#")
+        if not identifier or name not in evidence or not section or identifier in references:
+            raise SystemExit("--evidence-ref requires a unique ID=<stage evidence file>#<section or check ID>")
+        references[identifier] = location
+    return references
+
+
+def prompt_inputs(run_dir, stage, bundle):
+    inputs = list(PROMPT_INPUTS[stage])
+    if stage == "skim":
+        inputs.append("01a-gate-a.md")
+    if stage in {"fix-review", "merge-findings"}:
+        inputs.extend(sorted(p.name for p in run_dir.glob("05-lens-*.md") if p.is_file()))
+    for member in bundle:
+        inputs.extend(PROMPT_INPUTS[member])
+    return [name for name in dict.fromkeys(inputs) if (run_dir / name).is_file()]

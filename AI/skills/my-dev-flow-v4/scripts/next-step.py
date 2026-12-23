@@ -16,16 +16,20 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from _acceptance import unpaid_checks
+from _models import model_plan_error, model_role
 from _card_lib import (
     ALL_LENS_IDS,
     DESIGN_REVIEW_OUTPUTS,
     GATE_C_ACTIONS,
+    ISOLATED_DESIGN_REVIEWS,
+    MILESTONES,
     SKILL_MAP,
     VALID_HAS,
     VALID_MODES,
     VALID_PROFILES,
     VALID_STATUSES,
     WRITER_STAGES,
+    binding_error,
     build_prompt_payload,
     card_json_object,
     clean_token,
@@ -34,6 +38,7 @@ from _card_lib import (
     delivery_target_matches,
     design_confidence,
     design_artifact_inputs,
+    evidence_dispatch,
     field_in_file,
     first_result,
     format_prompt_block,
@@ -48,6 +53,7 @@ from _card_lib import (
     parse_lens_plan,
     parse_tokens,
     skill_for,
+    stage_receipt,
     writer_attempt,
     workflow_mismatch,
 )
@@ -208,11 +214,24 @@ def validate_invariants(
         errors.append(f"Invalid Status: '{fields.get('status', '')}' (expected running | paused | stopped | done)")
     if run_endpoint(fields) not in {"local", "delivery"}:
         errors.append("Run endpoint must be local or delivery")
+    if fields.get("stop after", "none") not in (*MILESTONES, "none"):
+        errors.append("Invalid stop-after milestone")
+    if fields.get("reached milestone", "none") not in {"none", fields.get("stop after")}:
+        errors.append("Reached milestone must match the requested stop")
     try:
         delivery_intent(fields)
         card_json_object(fields, "design review receipts")
-        card_json_object(fields, "design review dispatch")
+        for key in ("design dispatch", "design review dispatch"):
+            assignment = card_json_object(fields, key)
+            if assignment and not all(assignment.get(k) for k in ("stage", "id")):
+                raise ValueError(f"Invalid {key}")
         writer_attempt(fields)
+        evidence_dispatch(fields)
+        card_json_object(fields, "model plan")
+        card_json_object(fields, "worker models")
+        card_json_object(fields, "repair counts")
+        if any(not isinstance(failure, dict) for failure in card_json_object(fields, "open failures").values()):
+            raise ValueError("Invalid open failures")
     except ValueError as exc:
         errors.append(f"Invalid recorded workflow state ({exc})")
     if settle_gen is None or settle_gen < 0:
@@ -314,7 +333,7 @@ def validate_invariants(
 
 def evaluate(
     run_dir: pathlib.Path, *, allow_pending_arm: bool = False, allow_gate_c_approval: bool = False,
-    active_writer: str | None = None,
+    active_writer: str | None = None, card_text: str | None = None,
 ) -> dict[str, Any]:
     run_file = run_dir / "00-run.md"
     if not run_file.is_file():
@@ -328,8 +347,14 @@ def evaluate(
             "validation_errors": ["missing 00-run.md"],
         }
 
-    fields, run_log = parse_card(run_file.read_text(encoding="utf-8"))
-    if mismatch := workflow_mismatch(fields):
+    fields, run_log = parse_card(run_file.read_text(encoding="utf-8") if card_text is None else card_text)
+    mismatch = workflow_mismatch(fields)
+    if not mismatch:
+        try:
+            mismatch = binding_error(run_dir, fields)
+        except ValueError as exc:
+            mismatch = f"Invalid run binding ({exc})"
+    if mismatch:
         return {
             "phase": "safety", "next": "Stop — wrong workflow", "skill": "none", "reason": mismatch,
             "blocked_by": ["wrong workflow"], "warnings": [], "validation_errors": [mismatch],
@@ -440,6 +465,16 @@ def evaluate(
             "writer_attempt": writer["id"], "blocked_by": ["Writer attempt in flight"],
             "warnings": warnings, "validation_errors": validation_errors,
         }
+    if not validation_errors:
+        for field, recovery in (("design dispatch", "dispatch-reconcile"),
+                                ("design review dispatch", "review-reconcile")):
+            if assignment := card_json_object(fields, field):
+                return {
+                    "phase": "design-wait", "next": recovery, "skill": "parent-inline",
+                    "reason": f"Recover {assignment['stage']} before dispatch",
+                    "dispatch_id": assignment["id"], "blocked_by": ["Design worker in flight"],
+                    "warnings": warnings, "validation_errors": validation_errors,
+                }
     pause_fields = {**fields, "build armed": ""} if allow_pending_arm else fields
     if is_paused_wait(pause_fields, allow_gate_c_approval=allow_gate_c_approval):
         return {
@@ -465,6 +500,18 @@ def evaluate(
             "warnings": warnings,
             "validation_errors": validation_errors,
         }
+
+    if not validation_errors and (dispatch := evidence_dispatch(fields)):
+        worker = dispatch["worker"] or f"launch labelled {dispatch['id']}"
+        return {
+            "phase": "evidence-wait", "next": "dispatch-reconcile", "skill": "parent-inline",
+            "reason": f"Recover {dispatch['stage']} from {worker}",
+            "dispatch_id": dispatch["id"], "blocked_by": ["Evidence worker in flight"],
+            "warnings": warnings, "validation_errors": validation_errors,
+        }
+
+    if fields.get("reached milestone") in MILESTONES:
+        return milestone_route(fields["reached milestone"], warnings, validation_errors)
 
     if is_gate_b_settled(fields, run_log, eff_gen) and (
         fields.get("gate b approved revision") != gate_b_design_revision(run_dir, fields)
@@ -495,14 +542,51 @@ def evaluate(
 
     tiny = has_note(fields, "tiny-contract-tweak") and has_provenance(fields, "tiny-contract-tweak")
 
-    if phase == "pre-build":
+    retry = fields.get("design retry", "none")
+    if retry != "none" and model_role(retry) == "design":
+        route = {"phase": "pre-build", "next": retry, "skill": skill_for(retry),
+                 "reason": "Reconcile partial design artifacts in a fresh session",
+                 "blocked_by": [], "warnings": warnings, "validation_errors": validation_errors}
+    elif phase == "pre-build":
         route = eval_pre_build(
             run_dir, fields, run_log, mode, has, stale, eff_gen, eff_attempts, tiny, warnings, validation_errors
         )
     else:
+        if fields.get("stop after") in MILESTONES:
+            return milestone_route(fields["stop after"], warnings, validation_errors)
         route = eval_post_build(
             run_dir, fields, run_log, mode, profile, has, stale, eff_attempts, tiny, warnings, validation_errors
         )
+    if (
+        route["skill"] != "none" and not validation_errors
+        and (model_blocker := model_plan_error(run_dir, fields, route["next"]))
+    ):
+        return {
+            "phase": "preflight", "next": "model-plan", "skill": "parent-inline",
+            "reason": model_blocker, "model_stage": route["next"], "blocked_by": ["model preflight"],
+            "warnings": warnings, "validation_errors": validation_errors,
+        }
+    if route["skill"] not in {"none", "parent-inline"}:
+        if "|" in route["next"]:
+            route["parallel_stages"] = (
+                list(ISOLATED_DESIGN_REVIEWS) if route["next"] == "api|db" else route["next"].split("|")
+            )
+        else:
+            route["receipt"] = stage_receipt(route["next"])
+            if model_role(route["next"]) == "design" and fields.get("model policy") == "required":
+                route["receipt"] = "design"
+                if route["next"] == "gate-a" and not any((run_dir / name).exists() for name in (
+                    "01a-gate-a.md", "02-skim.md", "02-analysis.md"
+                )):
+                    route["bundle"] = ["gate-a", "skim", "analyze"]
+                elif route["next"] == "skim" and not (run_dir / "02-analysis.md").exists():
+                    route["bundle"] = ["skim", "analyze"]
+            if route["receipt"] in {"design", "evidence"} and (
+                fields.get("model policy") == "required" or card_json_object(fields, "run binding")
+            ):
+                route["requires_dispatch"] = True
+            if fields.get("model policy") == "required":
+                route["model_role"] = model_role(route["next"])
     if route["next"] in {"gate-b", "gate-c"} and not validation_errors:
         gate = route["next"][-1]
         raw = fields.get(f"gate {gate} request", "none")
@@ -517,6 +601,14 @@ def evaluate(
     if active_writer and route["next"] != writer["stage"]:
         route.update(next="Stop — writer route changed", skill="none")
     return route
+
+
+def milestone_route(name: str, warnings: list[str], validation_errors: list[str]) -> dict[str, Any]:
+    return {
+        "phase": "paused-wait", "next": "Stop — requested milestone", "skill": "none",
+        "reason": f"Reached {name}; waiting for a new user instruction", "milestone": name,
+        "blocked_by": [], "warnings": warnings, "validation_errors": validation_errors,
+    }
 
 
 def eval_pre_build(
@@ -613,6 +705,14 @@ def eval_pre_build(
         return res("grill", "Grill is open (not a cold start) in Mode simple")
 
     design_present = first_result(run_dir / "03-design.md") == "done"
+    stop_after = fields.get("stop after")
+
+    if stop_after in MILESTONES and design_present:
+        if not (run_dir / "04-tasks.md").is_file():
+            return res("design-phase" if mode == "simple" else "design",
+                       "Finish the missing task plan before the requested milestone")
+        if stop_after == "plan":
+            return milestone_route("plan", warnings, validation_errors)
     receipts = None
     if "design review receipts" in fields:
         try:
@@ -705,6 +805,9 @@ def eval_pre_build(
             return res("fix-tdd-plan", "04a-tdd-test-review.md requests changes to the planned tests")
         return res("tdd-review", "04-tasks.md has Planned tests and 04a-tdd-test-review.md is unpaid")
 
+    if stop_after == "design-review" and design_clean and ok_04a:
+        return milestone_route("design-review", warnings, validation_errors)
+
     # Gate B checks (Rows 20-23)
     if backloop:
         evidence = fields.get("backloop auto evidence", "")
@@ -714,6 +817,9 @@ def eval_pre_build(
     settled = is_gate_b_settled(fields, run_log, settle_gen, allow_auto=gate_b_tier == "auto")
     if design_clean and ok_04a and not settled:
         return res("gate-b", f"Design clean and 04a ok; Gate B not settled for gen:{settle_gen}")
+
+    if stop_after == "gate-b" and design_clean and ok_04a and settled:
+        return milestone_route("gate-b", warnings, validation_errors)
 
     if "design-backloop" in stale and design_clean and ok_04a:
         after_backloop = fields.get("gate b settled after backloop", "N/A").strip().lower()
@@ -771,6 +877,20 @@ def eval_post_build(
         return res(last_stage or "build", f"Last Verify is '{last_verify or 'pending'}' (attempt {verify_attempts}/3; retry)")
     if parse_iso_dt(last_verify_at) is None or revision in {"", "none"}:
         return res("verify-revision", "Re-run Verify and record a timestamp and the tested revision")
+
+    if not validation_errors:
+        for failure in card_json_object(fields, "open failures").values():
+            if failure.get("generation") != fields.get("gate b settle gen", "0"):
+                continue
+            kind = failure.get("kind")
+            if kind in {"environment", "pre-existing", "undetermined"} or failure.get("exhausted"):
+                result = res(
+                    "Stop — unresolved check",
+                    f"{failure.get('stage')} {failure.get('id')} ({kind}): {failure.get('evidence')}",
+                    ["repair limit reached" if failure.get("exhausted") else "check needs diagnosis"],
+                )
+                result["phase"] = "paused-wait"
+                return result
 
     # Row 7: missing required lenses in Lens plan
     lens_plan = parse_lens_plan(fields.get("lens plan", "none"))
@@ -904,7 +1024,7 @@ def eval_post_build(
 
     # Row 20: test-stale active
     if "test-stale" in stale:
-        missing = unpaid_checks(run_dir, revision)
+        missing = unpaid_checks(run_dir, revision, strict=fields.get("acceptance schema") == "2")
         if profile == "skip-review":
             return res("smoke", "test-stale active under skip-review; re-run smoke", missing)
         return res("test-full" if profile == "full" else "test-lite", "test-stale active; re-run test suite", missing)
@@ -988,7 +1108,7 @@ def eval_post_build(
         if tests_success_skip:
             if not lenses_clean:
                 return res("Decision N", "skip-review Tests success met but Lenses are not clean", ["lenses not clean"])
-            missing = unpaid_checks(run_dir, revision)
+            missing = unpaid_checks(run_dir, revision, strict=fields.get("acceptance schema") == "2")
             if missing:
                 return res("smoke", "Acceptance evidence unpaid", missing)
             return gate_c_route()
@@ -1010,7 +1130,7 @@ def eval_post_build(
     # Row 24 & 25: Gate C / merge
     tests_success = tests_success_std if profile in {"lite", "full"} else False
     if tests_success and review_clean and lenses_clean:
-        missing = unpaid_checks(run_dir, revision)
+        missing = unpaid_checks(run_dir, revision, strict=fields.get("acceptance schema") == "2")
         if missing:
             return res("test-full" if profile == "full" else "test-lite", "Acceptance evidence unpaid", missing)
         return gate_c_route()
@@ -1039,6 +1159,18 @@ def format_compact(result: dict[str, Any]) -> str:
         parts.append("approval_request=" + result["approval_request"]["id"])
     if result.get("writer_attempt"):
         parts.append(f"writer_attempt={result['writer_attempt']}")
+    if result.get("dispatch_id"):
+        parts.append(f"dispatch_id={result['dispatch_id']}")
+    if result.get("requires_dispatch"):
+        parts.append("preflight=dispatch")
+    if result.get("bundle"):
+        parts.append("bundle=" + ",".join(result["bundle"]))
+    if result.get("model_stage"):
+        parts.append("model_stage=" + result["model_stage"])
+    if result.get("model_role"):
+        parts.append(f"model_role={result['model_role']}")
+    if result.get("parallel_stages"):
+        parts.append("parallel_stages=" + ",".join(result["parallel_stages"]))
     parts.append(f"reason={result['reason']}")
     if result.get("pending_parallel"):
         parts.append(f"parallel={','.join(result['pending_parallel'])}")
@@ -1059,6 +1191,7 @@ def immediate_prompt_ready(route: dict[str, Any]) -> bool:
     next_stage = route["next"]
     return (
         not route["validation_errors"]
+        and not route.get("requires_dispatch")
         and route["skill"] not in {None, "none", "parent-inline"}
         and "|" not in next_stage
         and next_stage not in WRITER_STAGES and next_stage not in DESIGN_REVIEW_OUTPUTS

@@ -1,0 +1,26 @@
+{
+  "default": ["standard", "medium"],
+  "stages": {
+    "gate-a": ["economy", "low"],
+    "skim": ["economy", "low"],
+    "grill": ["advanced", "high"],
+    "design": ["advanced", "high"],
+    "design-update": ["advanced", "high"],
+    "design-review": ["advanced", "high"],
+    "design-review-bundled": ["advanced", "high"],
+    "api-contract-review": ["advanced", "high"],
+    "db-design-review": ["advanced", "high"],
+    "adversarial": ["advanced", "high"],
+    "lens-security": ["advanced", "high"],
+    "smoke": ["economy", "low"],
+    "merge": ["economy", "low"]
+  },
+  "simple_evidence_tokens": {
+    "default": 2000, "build": 4000, "fix-tests": 1500, "fix-review": 1500,
+    "smoke": 1000, "merge": 500
+  },
+  "initial_evidence_tokens": {
+    "default": 6000, "skim": 2000, "build": 8000, "fix-tests": 4000,
+    "fix-review": 4000, "smoke": 2000, "merge": 1000
+  }
+}

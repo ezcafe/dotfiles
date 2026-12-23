@@ -1,6 +1,6 @@
 # Optional Build specialists
 
-The parent dispatches one `build`. Its lead (`v4-code`) owns integration, acceptance evidence and the sole stage result. Specialist names are task briefs within this skill. No extra skills, permanent slots, card stages or review exemptions.
+The parent dispatches one `build`. Its lead owns integration, acceptance evidence, and the sole stage result. Use specialist names as task briefs within the existing Build stage and apply the same review gates.
 
 ## Decide after checking callers
 
@@ -10,7 +10,7 @@ Delegate only when **all** hold:
 
 - At least two remaining substantial vertical slices in `04-tasks.md` can each demonstrate Red and Green independently. The time saved should justify dispatch and integration.
 - Contracts from `03-design.md` are settled and prerequisites implemented. Each slice has disjoint write paths inside `Owned files`, including tests, fixtures and generated outputs. Test processes cannot interfere through shared databases, ports or caches.
-- The parent enabled nested workers for this dispatch. The runtime permits another level, has capacity and can account for every writer through completion or interruption. Confirm the parent's Code model, family, medium effort and required tools for each launch. Otherwise stay single-writer.
+- The parent enabled nested workers for this dispatch. The runtime permits another level, has capacity and can account for every writer through completion or interruption. Confirm the parent's Code model, family, supported effort and required tools for each launch. Otherwise stay single-writer.
 
 Example: keep a new column → endpoint → screen together while the response shape evolves. Once the contract works end to end, an empty-state UI case and an independent server permission case can run together if they use separate fixtures and tests.
 
@@ -21,6 +21,17 @@ Example: keep a new column → endpoint → screen together while the response s
 | `v4-code-ui` | Interaction, rendering, client state | Exercise visible outcomes, keyboard/focus and loading, empty or failure states at the component or browser boundary. |
 | `v4-code-backend` | Service behavior and API contracts | Check response shape and status, invalid input, tenant isolation and failure side effects at the public seam. |
 | `v4-code-db` | Persistence, queries and migrations | Exercise constraints, transaction failure and existing data on an isolated test database. Check migration compatibility against the approved plan. |
+
+## Parent receipts
+
+The parent enables delegation with `scope … --stage build --specialist-slots <free slots>`. Count only capacity left after launching the lead. The lead proposes slices and communicates launch and join evidence to the parent. Stay single-writer when the launcher cannot coordinate these checkpoints.
+
+The parent uses `card-ops.py specialist <run_dir> --writer-attempt <lead-id>` with these options.
+
+1. Before each launch reserve `--reserve <slice> --owned <comma-separated paths>`. Use the returned child ID in the launch label.
+2. Bind `--bind <child-id> --worker <session> --runtime <client> --model <model> --family <family> --effort <effort>` using observed metadata. Stop an incompatible worker and reconcile partial edits.
+3. After inspecting the result, record `--complete <child-id> --worker <session> --evidence "<reference to Red, Green and path checks>"`. For a confirmed interruption use `--stopped <child-id> --evidence "<observed stop or non-launch>"` and include `--worker` if bound. Reassign unfinished work or have the lead finish it.
+4. Recover with `workers <run_dir>` and `writer <run_dir>`. Verify and lead replacement remain blocked while any child is outstanding.
 
 ## Dispatch and join
 

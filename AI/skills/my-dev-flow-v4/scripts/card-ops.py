@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+from functools import lru_cache
 import hashlib
 import importlib.util
 import json
 import os
 import pathlib
+import posixpath
 import re
 import stat
 import subprocess
@@ -21,40 +23,64 @@ _SCRIPT_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-from _acceptance import unpaid_checks
+from _acceptance import section_rows, check_inputs, execution_inputs, observed, unpaid_checks
+from _usage import usage, METRICS, monitor, import_events, parent_event
+import _stats
+import _source
+import _migration
+import _micro
+import _memory
+from _workers import active_workers, pending_children, require_joined, save_attempts, wave
+from _models import (
+    EFFORTS, author_families as recorded_author_families, fallback_eligible, inventory_rows, launch_config,
+    model_family as canonical_family, model_plan_error, model_role, select_plan, selection_for, stage_target, validate_family,
+)
 from _card_lib import (
     ALL_LENS_IDS,
+    CODE_REVIEW_SECTIONS,
     DESIGN_REVIEW_OUTPUTS,
     DESIGN_VERDICTS,
+    DESIGN_WRITES,
+    PROMPT_INPUTS,
     GATE_C_ACTIONS,
     GATE_C_TARGET_FIELDS,
     ISOLATED_DESIGN_REVIEWS,
+    MILESTONES,
+    REPAIR_LIMIT,
+    TEST_STAGES,
     WRITER_STAGES,
     WORKFLOW_ID,
     append_run_log,
-    build_prompt_payload,
+    artifact_fingerprint,
+    binding_error, command_scope,
+    build_prompt_payload, prompt_inputs, validate_refs,
     card_json_object,
     delivery_intent,
     delivery_target_matches,
     design_artifact_inputs,
+    evidence_dispatch,
+    design_confidence,
     first_result as read_first_result,
     format_prompt_block,
     gate_b_design_revision,
     design_review_receipt,
     get_field,
     has_note,
+    is_evidence_stage,
     is_valid_stage,
     join_csv_tokens,
     now_hhmm,
     now_iso,
     parse_card,
-    parse_has_raw,
+    parse_has, parse_has_raw,
     read_lines,
     require_single_line,
     review_result,
     run_endpoint,
     set_field,
     skill_for,
+    skill_revision,
+    skill_root,
     split_provenance_entries,
     split_tokens_preserve_case,
     valid_delivery_target,
@@ -235,12 +261,25 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         load_card(run_dir)
         if not args.force:
             raise SystemExit(f"{card_path} already exists (pass --force to overwrite)")
+    binding = {}
+    if args.bind_worktree or args.repo_root is not None:
+        root = discover_repo_root(run_dir, args.repo_root)
+        if not run_dir.resolve().is_relative_to(root):
+            raise SystemExit("Place the run directory inside the assigned Git worktree")
+        binding = {
+            "worktree": str(root), "run_dir": str(run_dir.resolve()),
+            "skill_root": str(skill_root()), "skill_revision": skill_revision(),
+        }
 
     has_parts = [p.strip().lower() for p in args.has.split(",")]
     if len(has_parts) != 4 or any(p not in {"yes", "no", "unknown"} for p in has_parts):
         raise SystemExit("--has must be 4 comma-separated values from yes|no|unknown (ui,api,db,auth)")
 
     slug = require_single_line(args.slug, "--slug")
+    selected, micro = _micro.classify(args, binding, has_parts)
+    if args.mode in {"auto", "micro"}:
+        args.profile = "skip-review" if micro else ("full" if selected == "full" else "lite")
+    args.mode = "simple" if micro else selected
     profile = args.profile or ("lite" if args.mode == "simple" else "full")
     ideation_quote = (
         require_single_line(args.ideation_confirmed, "--ideation-confirmed") if args.ideation_confirmed else None
@@ -262,6 +301,8 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         f"- **Mode:** {args.mode}",
         f"- **Review profile:** {profile}",
         f"- **Run endpoint:** {args.endpoint}",
+        f"- **Stop after:** {args.stop_after}",
+        "- **Reached milestone:** none",
         f"- **Delivery intent:** {intent}",
         f"- **Has UI / API / DB / auth/PII/schema:** {' | '.join(has_parts)}",
         "- **Status:** running",
@@ -286,6 +327,11 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         "- **Stale flags:** none",
         "",
         "## Runtime",
+        f"- **Run binding:** {json.dumps(binding)}",
+        f"- **Model policy:** {'required' if binding else 'legacy'}",
+        "- **Model plan:** {}",
+        "- **Review policy:** strict",
+        "- **Acceptance schema:** 2",
         "- **Round:** 0",
         "- **Pending parallel:** none",
         "- **Design review receipts:** {}",
@@ -295,8 +341,24 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         "## Run log",
         f"- **{now_hhmm()}** · seed · step-0 · card created",
     ]
+    if args.token_budget is not None:
+        if args.token_budget < 1:
+            raise SystemExit("Use a positive --token-budget")
+        lines = set_field(lines, "Token budget", str(args.token_budget))
+    if micro:
+        lines = update_author_families(lines, args.author_family, None)
+        lines = add_note_token(lines, "grill-skip")
+        lines = add_provenance(lines, "grill-skip", "evidence: D1 exact text substitution, no open choice")
+        nxt = "design-verify-phase"
+        lines = set_field(lines, "Next", nxt, section="## Core")
+        _micro.write_plan(args, micro)
+        lines = set_field(lines, "Micro plan", json.dumps(micro))
+        lines = append_run_log(lines, "Micro · deterministic plan D1, independent review required")
     write_lines(card_path, lines)
-    return {"ok": True, "action": "seed", "card": str(card_path)}
+    if binding:
+        refresh_map(run_dir, root)
+    return {"ok": True, "action": "seed", "card": str(card_path), "mode": selected,
+            **(memory_hints(root, parse_card("\n".join(lines))[0], args, nxt) if binding else {})}
 
 
 def load_card(run_dir: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
@@ -307,7 +369,32 @@ def load_card(run_dir: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
     fields, _ = parse_card("\n".join(lines))
     if mismatch := workflow_mismatch(fields):
         raise SystemExit(mismatch)
+    if mismatch := binding_error(run_dir, fields):
+        raise SystemExit(mismatch)
     return card, lines
+
+
+def cmd_milestone(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    if get_field(lines, "Status") in {"done", "stopped"}:
+        raise SystemExit("Set a planning milestone on an active run")
+    quote = require_single_line(args.quote, "--quote")
+    if args.after != get_field(lines, "Stop after"):
+        lines = set_field(lines, "Reached milestone", "none", section="## Core")
+    lines = set_field(lines, "Stop after", args.after, section="## Core")
+    lines = append_run_log(lines, f"Stop after {args.after} · user: {json.dumps(quote)}")
+    route = load_router().evaluate(args.run_dir, card_text="\n".join(lines))
+    write_lines(card, latch_milestone(lines, route))
+    return {"ok": True, "action": "milestone", "stop_after": args.after,
+            "route": route}
+
+
+def latch_milestone(lines: list[str], route: dict) -> list[str]:
+    milestone = route.get("milestone")
+    if milestone and not route["validation_errors"] and get_field(lines, "Reached milestone") != milestone:
+        lines = set_field(lines, "Reached milestone", milestone, section="## Core")
+        lines = append_run_log(lines, f"Reached requested milestone · {milestone}")
+    return lines
 
 
 def cmd_finish_local(args: argparse.Namespace) -> dict:
@@ -366,6 +453,10 @@ def cmd_has_flip(args: argparse.Namespace) -> dict:
         if val is not None:
             new_has[k] = val
 
+    if get_field(lines, "Micro plan") and any(value != "no" for value in new_has.values()):
+        flags = " | ".join(new_has[k] for k in ("ui", "api", "db", "auth"))
+        lines = set_field(lines, "Has UI / API / DB / auth/PII/schema", flags, section="## Core")
+        return promote_micro(args.run_dir, card, lines)
     if args.tiny:
         tiny_detail = require_single_line(args.tiny, "--tiny")
         lines = add_note_token(lines, f"tiny-contract-tweak — {_sanitize_note_summary(tiny_detail)}")
@@ -406,16 +497,32 @@ def cmd_has_flip(args: argparse.Namespace) -> dict:
 
 def cmd_upgrade(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
+    if get_field(lines, "Micro plan"):
+        return promote_micro(args.run_dir, card, lines)
+    return upgrade_lines(args.run_dir, card, lines, args.profile)
+
+
+def promote_micro(run_dir, card, lines):
+    fields, _ = parse_card("\n".join(lines))
+    if active_workers(fields):
+        raise SystemExit("Reconcile the micro worker before upgrading")
+    lines = [line for line in lines if not line.startswith("- **Micro plan:**")]
+    lines = remove_notes_matching(lines, "grill-skip")
+    lines = set_field(lines, "Review profile", "full", section="## Core")
+    return upgrade_lines(run_dir, card, lines, "full")
+
+
+def upgrade_lines(run_dir, card, lines, target_profile):
     lines = set_field(lines, "Mode", "full", section="## Core")
     profile = (get_field(lines, "Review profile") or "lite").lower()
     if profile == "skip-review":
-        lines = set_field(lines, "Review profile", args.profile, section="## Core")
+        lines = set_field(lines, "Review profile", target_profile, section="## Core")
         lines = update_stale_flags(lines, add=["design-stale"], remove=["review-stale"])
     else:
         lines = update_stale_flags(lines, add=["design-stale"])
 
-    reset_result_in_file(args.run_dir / "03-design.md", "pending")
-    for p in args.run_dir.glob("03a*.md"):
+    reset_result_in_file(run_dir / "03-design.md", "pending")
+    for p in run_dir.glob("03a*.md"):
         reset_result_in_file(p, "pending", only_if={"clean"})
 
     gen = int(get_field(lines, "Gate B settle gen") or "0") + 1
@@ -462,6 +569,8 @@ def cmd_backloop(args: argparse.Namespace) -> dict:
 
 def cmd_design_update_done(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
+    if card_json_object(parse_card("\n".join(lines))[0], "design dispatch"):
+        raise SystemExit("Settle the design worker before resetting review evidence")
     gen = int(get_field(lines, "Gate B settle gen") or "0")
     delta = require_single_line(args.delta, "--delta") if args.delta is not None else None
     if delta and len(delta) > 400:
@@ -522,20 +631,46 @@ def cmd_stale(args: argparse.Namespace) -> dict:
 
 def cmd_verify(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
+    updated = verified_lines(args, lines)
+    if updated is lines:
+        return {"ok": True, "action": "verify", "result": args.result, "writer_attempt": args.writer_attempt}
+    apply_verify_resets(args, lines)
+    write_lines(card, updated)
+    return {"ok": True, "action": "verify", "result": args.result}
+
+
+def apply_verify_resets(args, original):
+    if args.result != "pass":
+        return
+    if get_field(original, "Last verify revision") not in {None, "", "none", args.revision.strip()}:
+        reset_test_evidence(args.run_dir)
+    stage = recorded_writer(original).get("stage") or get_field(original, "Last stage") or ""
+    if stage.strip().lower() == "fix-review":
+        set_section_result(args.run_dir / "05-review-log.md", "Merged", "pending", only_if={"needs fix"})
+
+
+def verified_lines(args, lines):
     gen = int(get_field(lines, "Gate B settle gen") or "0")
     attempt = recorded_writer(lines)
     if args.writer_attempt or attempt:
+        require_joined(attempt)
         if not attempt or attempt["id"] != args.writer_attempt or not attempt.get("worker"):
             raise SystemExit("Verify requires the bound writer attempt")
         if attempt["generation"] != str(gen) or attempt["baseline"] != get_field(lines, "Pre-dispatch baseline"):
             raise SystemExit("Writer generation or scope changed; reconcile before Verify")
+        fields, _ = parse_card("\n".join(lines))
+        require_model_receipt(args.run_dir, fields, attempt["stage"], attempt["id"], attempt["worker"])
         if args.result == "pass" and args.scope_compare != "dispatch":
             raise SystemExit("A writer Verify pass requires --scope-compare dispatch")
         if attempt.get("verify"):
             if attempt["verify"] != args.result or attempt.get("revision") != args.revision:
                 raise SystemExit("Verify already recorded a different receipt for this writer attempt")
-            return {"ok": True, "action": "verify", "result": args.result, "writer_attempt": attempt["id"]}
+            return lines
     if args.result == "pass":
+        if raw := get_field(lines, "Micro plan"):
+            root = discover_repo_root(args.run_dir)
+            if not attempt or not _micro.matches(args.run_dir, root, json.loads(raw), "expected"):
+                raise SystemExit("Verify failed: micro edit differs from the reviewed substitution. Reconcile and upgrade.")
         revision = (args.revision or "").strip()
         if not revision or revision.lower() == "none" or len(revision.splitlines()) != 1:
             raise SystemExit("Verify pass requires --revision with the tested commit or content fingerprint")
@@ -547,9 +682,6 @@ def cmd_verify(args: argparse.Namespace) -> dict:
                 raise SystemExit("Working tree differs from the tested revision; refresh verification and evidence")
         else:
             require_current_revision(args, revision)
-        previous = get_field(lines, "Last verify revision")
-        if previous not in {None, "", "none", revision}:
-            reset_test_evidence(args.run_dir)
         ts = now_iso()
         lines = set_field(lines, "Verify attempts", "0", section="## Gates & Verify")
         lines = set_field(lines, "Last Verify", "verify-pass", section="## Gates & Verify")
@@ -557,8 +689,6 @@ def cmd_verify(args: argparse.Namespace) -> dict:
         lines = set_field(lines, "Last verify settle-gen", str(gen), section="## Gates & Verify")
         lines = set_field(lines, "Last verify revision", revision, section="## Gates & Verify")
         lines = append_run_log(lines, f"verify-pass · settle-gen:{gen}")
-        if (attempt.get("stage") or get_field(lines, "Last stage") or "").strip().lower() == "fix-review":
-            set_section_result(args.run_dir / "05-review-log.md", "Merged", "pending", only_if={"needs fix"})
     else:
         cur_attempts = int(get_field(lines, "Verify attempts") or "0")
         attempts = min(cur_attempts + 1, 3)
@@ -570,8 +700,7 @@ def cmd_verify(args: argparse.Namespace) -> dict:
     if attempt:
         attempt.update(verify=args.result, revision=args.revision)
         lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
-    write_lines(card, lines)
-    return {"ok": True, "action": "verify", "result": args.result}
+    return lines
 
 
 def git_output(root: pathlib.Path, *args: str) -> bytes:
@@ -588,24 +717,43 @@ def scope_path(name: bytes, root: pathlib.Path, run_dir: pathlib.Path) -> bool:
 
 def worktree_entries(root: pathlib.Path, run_dir: pathlib.Path) -> Iterable[tuple[bytes, bytes, bytes]]:
     paths = git_output(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    hardlinks = {}
+    base = os.fsencode(root)
+    excluded = (b".my-docs/workflow/",)
+    if run_dir.is_relative_to(root):
+        own = os.fsencode(run_dir.relative_to(root))
+        if own == b".":
+            return
+        excluded += (own + b"/",)
     for name in sorted(set(paths.split(b"\0")) - {b""}):
-        if not scope_path(name, root, run_dir):
+        if name.startswith(excluded) or name + b"/" in excluded:
             continue
-        path = root / os.fsdecode(name)
+        path = os.path.join(base, name)
         try:
-            mode = path.lstat().st_mode
+            info = os.lstat(path)
+            mode = info.st_mode
         except (FileNotFoundError, NotADirectoryError):
             continue
         if stat.S_ISLNK(mode):
             kind, content = b"link", hashlib.sha256(os.fsencode(os.readlink(path))).digest()
         elif stat.S_ISREG(mode):
             kind = b"exec" if mode & stat.S_IXUSR else b"file"
-            with path.open("rb") as handle:
-                blob = hashlib.sha256()
-                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                    blob.update(chunk)
-            content = blob.digest()
+            identity = (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns)
+            if info.st_nlink > 1 and identity in hardlinks:
+                content = hardlinks[identity]
+            else:
+                with open(path, "rb") as handle:
+                    if info.st_size <= 1024 * 1024:
+                        content = hashlib.sha256(handle.read()).digest()
+                    else:
+                        blob = hashlib.sha256()
+                        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                            blob.update(chunk)
+                        content = blob.digest()
+                if info.st_nlink > 1:
+                    hardlinks[identity] = content
         elif stat.S_ISDIR(mode):
+            path = pathlib.Path(os.fsdecode(path))
             if not (path / ".git").exists():
                 continue
             kind = b"submodule"
@@ -668,9 +816,19 @@ def compare_scope(saved: dict, current: dict, owned: str | None) -> dict:
 
 
 def discover_repo_root(run_dir: pathlib.Path, explicit_root: pathlib.Path | None = None) -> pathlib.Path:
+    card = run_dir / "00-run.md"
+    fields, _ = parse_card(card.read_text(encoding="utf-8")) if card.is_file() else ({}, [])
+    binding = card_json_object(fields, "run binding")
+    if binding and (error := binding_error(run_dir, fields)):
+        raise SystemExit(error)
+    if binding and explicit_root is None:
+        return pathlib.Path(binding["worktree"])
     if explicit_root is not None:
         raw = git_output(explicit_root.resolve(), "rev-parse", "--show-toplevel").rstrip(b"\n")
-        return pathlib.Path(os.fsdecode(raw)).resolve()
+        root = pathlib.Path(os.fsdecode(raw)).resolve()
+        if binding and str(root) != binding["worktree"]:
+            raise SystemExit("Explicit Git root differs from the run's bound worktree")
+        return root
     probe = run_dir.resolve()
     while not probe.exists() and probe != probe.parent:
         probe = probe.parent
@@ -700,15 +858,17 @@ def cmd_review_start(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     router = load_router()
     fields, _ = router.parse_card("\n".join(lines))
-    route = router.evaluate(args.run_dir)
+    previous = card_json_object(fields, "design review dispatch")
+    if previous:
+        if not args.reconciled or previous["stage"] != args.stage:
+            raise SystemExit("Release the previous design reviewer or supply --reconciled for the same stage")
+        lines = set_field(lines, "Design review dispatch", "{}")
+    route = router.evaluate(args.run_dir, card_text="\n".join(lines))
     if route["next"] != args.stage or route["validation_errors"]:
         raise SystemExit(f"Design review is not ready: {route['reason']}")
     digest = design_review_fingerprint(args.run_dir, lines)
     if not digest:
         raise SystemExit("Design review requires a Git worktree")
-    dispatch = card_json_object(fields, "design review dispatch")
-    if dispatch and not args.reconciled:
-        raise SystemExit("Confirm the previous design reviewer stopped and supply --reconciled before replacing its dispatch")
     evidence = require_single_line(args.reconciled, "--reconciled") if args.reconciled else None
     receipts = card_json_object(fields, "design review receipts")
     for name in DESIGN_REVIEW_OUTPUTS[args.stage]:
@@ -719,7 +879,7 @@ def cmd_review_start(args: argparse.Namespace) -> dict:
     lines = set_field(lines, "Design review receipts", json.dumps(receipts), section="## Runtime")
     if evidence:
         lines = append_run_log(lines, f"Design review reconciled · {evidence}")
-    write_lines(card, lines)
+    save_attempts(card, lines, "released" if previous else "settled")
     return {"ok": True, "action": "review-start", "review_dispatch": dispatch["id"], "review_inputs": digest}
 
 
@@ -786,6 +946,7 @@ def require_verified_delivery_tree(args: argparse.Namespace, commit: str | None)
     return {"source_commit": commit, "source_tree": tree}
 
 
+@lru_cache(maxsize=1)
 def load_router():
     spec = importlib.util.spec_from_file_location("_next_step", pathlib.Path(__file__).with_name("next-step.py"))
     router = importlib.util.module_from_spec(spec)
@@ -876,6 +1037,9 @@ def cmd_gate_b(args: argparse.Namespace) -> dict:
         lines = set_field(lines, "Gate B settled after backloop", "yes", section="## Runtime")
 
     lines = set_field(lines, "Gate B approved revision", revision, section="## Gates & Verify")
+    if fields.get("stop after") == "gate-b":
+        lines = set_field(lines, "Reached milestone", "gate-b", section="## Core")
+        lines = append_run_log(lines, "Reached requested milestone · gate-b")
     write_lines(card, lines)
     return {"ok": True, "action": "gate-b", "tier": args.tier, "gen": gen}
 
@@ -885,6 +1049,7 @@ def update_parallel(lines: list[str], pending: list[str], workers: dict[str, str
     lines = set_field(lines, "Parallel workers", json.dumps(workers if pending else {}), section="## Runtime")
     if not pending:
         lines = set_field(lines, "Parallel review inputs", "none", section="## Runtime")
+        lines = set_field(lines, "Parallel attempt", "none", section="## Runtime")
     return lines
 
 
@@ -902,22 +1067,225 @@ def invalidate_completed_design_reviews(
     return lines, invalidated
 
 
+def cmd_specialist(args):
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    lead = recorded_writer(lines)
+    if (lead.get("id") != args.writer_attempt or not lead.get("slots")
+            or lead.get("verify") or lead.get("stage") != "build"):
+        raise SystemExit("Use the active specialist-enabled Build attempt")
+    children = lead.setdefault("children", {})
+    models = card_json_object(fields, "worker models")
+    if args.reserve:
+        require_model_receipt(args.run_dir, fields, "build", lead["id"], lead.get("worker"))
+        if lead["generation"] != fields["gate b settle gen"] or model_plan_error(args.run_dir, fields):
+            raise SystemExit("Reconcile Build before delegating after a policy change")
+        pending = pending_children(lead)
+        if len(pending) >= lead["slots"]:
+            raise SystemExit("No free specialist slots")
+        name = require_single_line(args.reserve, "--reserve")
+        paths = parse_csv_tokens(require_single_line(args.owned or "", "--owned"))
+        allowed = set(parse_csv_tokens(fields.get("owned files")))
+        if not paths or not set(paths) <= allowed or any(
+            posixpath.normpath(path) != path or path.startswith(("/", "../")) or path in {".", ".."}
+            for path in paths
+        ):
+            raise SystemExit("Use exact repo-relative paths inside the Build scope")
+        if any(c["slice"] == name or set(c["owned"]) & set(paths) for c in pending):
+            raise SystemExit("Specialists require disjoint slices and paths")
+        child = {"id": uuid.uuid4().hex, "slice": name, "owned": paths, "status": "reserved"}
+        children[child["id"]] = child
+    else:
+        child = children.get(args.bind or args.complete or args.stopped)
+        if not child or child not in pending_children(lead):
+            raise SystemExit("Use a pending specialist ID")
+        if args.bind:
+            worker = require_single_line(args.worker or "", "--worker")
+            if child.get("worker") or any(m["worker"] == worker for m in models.values()):
+                raise SystemExit("Bind a fresh specialist session once")
+            metadata = {"worker": worker, "stage": "specialist", "generation": lead["generation"],
+                        "runtime": require_single_line(args.runtime or "", "--runtime"),
+                        "model": require_single_line(args.model or "", "--model"),
+                        "family": canonical_family(model_family(args.family or "", "--family")),
+                        "effort": require_single_line(args.effort or "", "--effort")}
+            try:
+                validate_family(metadata["model"], metadata["family"])
+                validate_worker_model(args.run_dir, fields, "build", metadata)
+            except ValueError as exc:
+                metadata["rejected"] = str(exc)
+                lines = update_author_families(lines, None, metadata["family"])
+            models[f"{child['id']}/specialist"] = metadata
+            lines = set_field(lines, "Worker models", json.dumps(models))
+            child.update(worker=worker, status="bound")
+        else:
+            if child.get("worker") != args.worker:
+                raise SystemExit("Supply the bound specialist worker")
+            if args.complete:
+                metadata = models.get(f"{child['id']}/specialist")
+                if not metadata or metadata.get("rejected"):
+                    raise SystemExit("Completion requires an eligible bound specialist")
+            child.update(status="completed" if args.complete else "stopped",
+                         evidence=require_single_line(args.evidence or "", "--evidence"))
+    lines = set_field(lines, "Writer attempt", json.dumps(lead))
+    lines = append_run_log(lines, f"Build {lead['id']} · specialist {json.dumps(child)}")
+    save_attempts(card, lines, "released" if args.stopped else "settled")
+    if args.bind and metadata.get("rejected"):
+        raise SystemExit("Specialist model rejected. Stop and reconcile the bound worker")
+    return {"ok": True, "action": "specialist", "child": child}
+
+
+def refresh_map(run_dir, root):
+    # Discovery hints only. Never embed source or untrusted command output.
+    names = {"AGENTS.md", "README.md", "CONTRIBUTING.md", "package.json", "pyproject.toml",
+             "go.mod", "Cargo.toml", "Makefile", "pom.xml", "build.gradle", "tsconfig.json",
+             "pnpm-workspace.yaml", "Gemfile", "pytest.ini"}
+    paths = git_output(root, "ls-files", "-z").decode(errors="replace").split("\0")
+    paths = [p for p in paths if re.fullmatch(r"[a-zA-Z0-9_./@+-]{1,160}", p)]
+    anchors = sorted((p for p in paths if p.split("/")[-1] in names), key=lambda p: (p.count("/"), p))
+    roots = sorted({p.partition("/")[0] for p in paths if "/" in p})
+    summary = ["Tracked directories: " + ", ".join(roots[:20]), *anchors[:32]]
+    write_text_atomic(run_dir / "repo-map.txt", "\n".join(summary)[:2000] + "\n")
+
+
+def memory_hints(root, fields, args, stage):
+    query = " ".join([fields.get("slug", ""), fields.get("provenance", ""), args.query,
+                      *(k for k, value in parse_has(fields).items() if value == "yes")])
+    paths = [*args.changed, *(s.strip() for s in fields.get("owned files", "").split(",") if s.strip())]
+    failures = [r["failure_key"] for r in card_json_object(fields, "open failures").values() if r.get("failure_key")]
+    return _memory.recall(root, query, paths, stage, failures, args.seen_memory)
+
+
+def cmd_source_index(args):
+    _, lines = load_card(args.run_dir)
+    binding = card_json_object(parse_card("\n".join(lines))[0], "run binding")
+    if not binding:
+        raise SystemExit("Source indexing needs a bound run")
+    try:
+        return dict(ok=True, action="source-index",
+                    **_source.lookup(pathlib.Path(binding["worktree"]), args.run_dir, args.paths))
+    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def cmd_memory(args):
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    binding = card_json_object(fields, "run binding")
+    if not binding:
+        raise SystemExit("Project memory requires a worktree-bound run")
+    if args.operation == "save" and args.failure:
+        if len(args.stage) != 1:
+            raise SystemExit("Supply the single failing --stage for --failure")
+        args.failure = [_stats.failure_key(args.run_dir, args.stage[0], case) for case in args.failure]
+        if not all(args.failure):
+            raise SystemExit("Use a planned check ID or a stable namespaced ID such as invoice.rounding")
+    return {"ok": True, "action": "memory",
+            **_memory.manage(pathlib.Path(binding["worktree"]), fields["slug"], args)}
+
+
+def cmd_brief(args):
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    if args.refresh:
+        refresh_map(args.run_dir, discover_repo_root(args.run_dir, None))
+    route = load_router().evaluate(args.run_dir)
+    binding = card_json_object(fields, "run binding")
+    memory = memory_hints(pathlib.Path(binding["worktree"]), fields, args, route["next"]) if binding else {}
+    return {"ok": True, **memory, "action": "brief", "slug": fields.get("slug"), "status": fields.get("status"),
+            "last": fields.get("last stage"), "generation": fields.get("gate b settle gen"),
+            "verify": fields.get("last verify"), "revision": fields.get("last verify revision"),
+            "active": sorted(active_workers(fields)), "failures": [
+                f"{name}/{item.get('id')}" for name, item in card_json_object(fields, "open failures").items()
+            ][:8], "route": route}
+
+
+def cmd_migrate(args):
+    try:
+        return _migration.migrate(args, load_router())
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise SystemExit(f"Cannot migrate card: {exc}") from exc
+
+
+def cmd_budget(args):
+    card, lines = load_card(args.run_dir)
+    if args.tokens is not None:
+        if args.tokens < 0:
+            raise SystemExit("Use a positive budget or 0 to disable")
+        lines = set_field(lines, "Token budget", str(args.tokens))
+        write_lines(card, lines)
+    return {"ok": True, "action": "budget", "enabled": int(get_field(lines, "Token budget") or 0) > 0}
+
+
+def cmd_usage(args):
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    if os.environ.get("V4_PARENT_USAGE_JSON"):
+        try:
+            parent_event(args.run_dir, fields["slug"])
+        except (ValueError, KeyError, TypeError, OSError, RecursionError):
+            print("Parent observation unavailable", file=sys.stderr)
+    warnings = {}
+    import_events(args.run_dir, fields, warnings)
+    return {**usage(args, card_json_object(fields, "worker models")), **warnings}
+
+
+def cmd_retro(args):
+    from _retro import persist
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    if fields.get("status") not in {"done", "stopped"}:
+        raise SystemExit("Retrospectives require a completed or stopped run")
+    out = dict(ok=True, action="retro")
+    try:
+        parent_event(args.run_dir, fields["slug"])
+    except (ValueError, KeyError, TypeError, OSError, RecursionError):
+        out["usage_warning"] = "Invalid parent observation"
+    import_events(args.run_dir, fields, out)
+    persist(args.run_dir, fields, out, include=True)
+    return out
+
+
+def cmd_workers(args):
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    models = card_json_object(fields, "worker models")
+    metrics = card_json_object(fields, "worker metrics")
+    metrics.update(observed_workers=len({m["worker"] for m in models.values()}),
+                   rejected_launches=sum("rejected" in m for m in models.values()))
+    return {"ok": True, "action": "workers", "active": active_workers(fields),
+            "launchable": wave(fields), "metrics": metrics}
+
+
 def cmd_parallel(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     cur = parse_csv_tokens(get_field(lines, "Pending parallel"))
     workers = json.loads(get_field(lines, "Parallel workers") or "{}")
     recorded_inputs = get_field(lines, "Parallel review inputs") or "none"
+    fields, _ = parse_card("\n".join(lines))
+    if args.capacity is not None:
+        if args.capacity < 1 or args.capacity < sum(s in workers for s in cur):
+            raise SystemExit("Capacity must be positive and cover all bound pending workers")
+        if not args.set and not cur:
+            raise SystemExit("Set capacity with a new or active batch")
+        lines = set_field(lines, "Parallel capacity", str(args.capacity))
+        fields["parallel capacity"] = str(args.capacity)
     if args.set:
         if recorded_writer(lines):
             raise SystemExit("Reconcile the in-flight writer before starting parallel workers")
         if cur:
             raise SystemExit("Reconcile the current parallel batch before starting another")
         nxt = parse_csv_tokens(args.set)
+        route = load_router().evaluate(args.run_dir)
+        if route["validation_errors"] or not nxt or set(nxt) != set(route.get("parallel_stages", [])):
+            raise SystemExit("Batch must match the router-authorized parallel stages")
         if not nxt or len(set(nxt)) != len(nxt) or any(
             stage not in ISOLATED_DESIGN_REVIEWS and not (stage.startswith("lens-") and stage[5:] in ALL_LENS_IDS)
             for stage in nxt
         ):
             raise SystemExit("A parallel batch must list unique isolated review or lens stages")
+        if args.capacity is None:
+            capacity = 1 if fields.get("model policy") == "required" else len(nxt)
+            lines = set_field(lines, "Parallel capacity", str(capacity))
         workers = {}
         if all(stage in ISOLATED_DESIGN_REVIEWS for stage in nxt):
             inputs = require_single_line(args.review_inputs or "", "--review-inputs")
@@ -933,6 +1301,7 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
         else:
             raise SystemExit("Start a separate batch for design reviews and lenses")
         lines = set_field(lines, "Parallel review inputs", inputs, section="## Runtime")
+        lines = set_field(lines, "Parallel attempt", uuid.uuid4().hex, section="## Runtime")
     elif args.worker:
         stage, separator, worker = args.worker.partition("=")
         if not separator or stage not in cur or stage in workers:
@@ -940,6 +1309,8 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
         worker = require_single_line(worker, "--worker ID")
         if worker in workers.values():
             raise SystemExit("Each stage in a parallel batch requires a distinct worker ID")
+        if not wave(fields):
+            raise SystemExit("No free parallel capacity. Settle a worker before binding another")
         workers[stage] = worker
         nxt = cur
     elif args.retry:
@@ -959,22 +1330,338 @@ def cmd_parallel(args: argparse.Namespace) -> dict:
         workers.pop(stage, None)
         lines = append_run_log(lines, f"Parallel retry · {stage} · {evidence}")
     else:
+        if args.capacity is not None:
+            write_lines(card, lines)
         pending_workers = {stage: workers[stage] for stage in cur if stage in workers}
-        return {"ok": True, "action": "parallel", "pending_parallel": cur, "workers": pending_workers,
-                "review_inputs": get_field(lines, "Parallel review inputs") or "none"}
+        return {"ok": True, "action": "parallel", "pending_parallel": cur, "workers": pending_workers, "launchable": wave(fields),
+                "review_inputs": get_field(lines, "Parallel review inputs") or "none",
+                "parallel_attempt": get_field(lines, "Parallel attempt") or "none"}
     lines = update_parallel(lines, nxt, workers)
-    write_lines(card, lines)
-    return {"ok": True, "action": "parallel", "pending_parallel": nxt}
+    save_attempts(card, lines, "released" if args.retry else "settled")
+    return {"ok": True, "action": "parallel", "pending_parallel": nxt, "launchable": wave(parse_card("\n".join(lines))[0]),
+            "parallel_attempt": get_field(lines, "Parallel attempt") or "none"}
+
+
+def cmd_prepare(args):
+    """Run under the normal directory lock. Validate caller input before reserving."""
+    route = load_router().evaluate(args.run_dir)
+    stage = args.next
+    if route["next"] != stage or route["validation_errors"] or route.get("receipt") not in {
+        "design", "design-review", "writer", "evidence"
+    }:
+        raise SystemExit(f"Stage unavailable for prepare: {route['reason']}")
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    if fields.get("micro plan") and stage in {"design-update", "fix-tdd-plan", "design-phase", "grill"}:
+        promote_micro(args.run_dir, args.run_dir / "00-run.md", lines)
+        raise SystemExit("Micro needs revised planning. Upgraded to full. Re-route before dispatch.")
+    if fields.get("model policy") != "required":
+        raise SystemExit("Use prepare on model-preflighted runs")
+    if stage not in WRITER_STAGES and (args.owned or args.specialist_slots is not None):
+        raise SystemExit("Only writers take owned paths or specialist slots")
+    if args.context_graph is not None:
+        require_single_line(args.context_graph, "--context-graph")
+    if args.evidence_ref:
+        name = "lens" if stage.startswith("lens-") else stage
+        validate_refs(args.evidence_ref, prompt_inputs(args.run_dir, name, route.get("bundle", ())))
+    if card_json_object(fields, "worker metrics").get("consecutive_releases", {}).get(stage, 0) >= 2:
+        require_single_line(args.retry_evidence or "", "--retry-evidence")
+    args.stage = stage
+    if stage in WRITER_STAGES:
+        args.compare = args.baseline = None
+        args.git_baseline = True
+        cmd_scope(args)
+    elif stage in DESIGN_REVIEW_OUTPUTS:
+        args.reconciled = None
+        cmd_review_start(args)
+    else:
+        args.worker = args.bind = args.retry = None
+        cmd_dispatch(args)
+    return cmd_prompt(args)
 
 
 def cmd_prompt(args: argparse.Namespace) -> dict:
     bundle = ()
-    if args.next == "code-review-phase":
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    dispatch = card_json_object(fields, "design dispatch") or evidence_dispatch(fields)
+    if fields.get("model policy") == "required":
+        active = current_model_assignment(fields, args.next)
+        if not active[0]:
+            raise SystemExit("Reserve the evidence dispatch or corresponding worker before rendering its handoff")
+        if args.next in parse_csv_tokens(fields.get("pending parallel")) and not active[1] and args.next not in wave(fields):
+            raise SystemExit("Wait for parallel capacity before generating another handoff")
+        releases = card_json_object(fields, "worker metrics").get("consecutive_releases", {})
+        if releases.get(args.next, 0) >= 2 and not active[1]:
+            if not args.retry_evidence:
+                raise SystemExit("Repeated releases. Supply --retry-evidence describing what changed before relaunch")
+            require_single_line(args.retry_evidence, "--retry-evidence")
+    if dispatch and dispatch["stage"] == args.next:
+        bundle = dispatch["bundle"]
+    elif is_evidence_stage(args.next) and (
+        fields.get("model policy") == "required" or card_json_object(fields, "run binding")
+    ):
+        pending = parse_csv_tokens(fields.get("pending parallel"))
+        if args.next not in pending:
+            raise SystemExit("Reserve the evidence dispatch before rendering its handoff")
+    elif args.next == "code-review-phase":
         route = load_router().evaluate(args.run_dir)
         if route["next"] == args.next and not route["validation_errors"]:
             bundle = route.get("bundle", ())
     graph = require_single_line(args.context_graph, "--context-graph") if args.context_graph is not None else None
-    return build_prompt_payload(args.run_dir, args.next, bundle=bundle, evidence_refs=args.evidence_ref, context_graph=graph)
+    out = build_prompt_payload(args.run_dir, args.next, bundle=bundle, evidence_refs=args.evidence_ref, context_graph=graph,
+                               persist_index=args.cmd == "prepare")
+    if fields.get("model policy") == "required":
+        if blocker := model_plan_error(args.run_dir, fields, args.next):
+            raise SystemExit(blocker)
+        stage = args.next
+        item = next(w for w in active_workers(fields).values() if w["stage"] == stage)
+        if item["status"] == "rejected":
+            raise SystemExit("Reconcile the rejected worker before launching again")
+        if model_role(stage) != "design":
+            fields["confidence"] = out["snapshot"].get("confidence", "")
+        out["launch"] = launch_config(stage, fields)
+        scope = "assigned workflow artifacts only"
+        if stage in DESIGN_WRITES:
+            scope = ", ".join(name for part in bundle or [stage] for name in DESIGN_WRITES[part])
+        elif stage in DESIGN_REVIEW_OUTPUTS:
+            scope = ", ".join(DESIGN_REVIEW_OUTPUTS[stage])
+        elif stage.startswith("lens-"):
+            scope = f"05-{stage}.md"
+        elif stage in TEST_STAGES:
+            scope = "06-test-log.md"
+        elif stage in CODE_REVIEW_SECTIONS:
+            scope = "05-review-log.md" + (" and 06-test-log.md for bundled tests" if bundle else "")
+        if stage in WRITER_STAGES:
+            scope = "Build evidence and owned paths " + fields["owned files"]
+        elif stage == "merge":
+            scope = f"approved {item['action']} only on {item['inputs']}"
+        out["assignment"] = {
+            "attempt": item["attempt"], "writes": scope,
+            "stop": "after the assignment or on a blocker",
+            "delegation": recorded_writer(lines).get("slots", 0) if stage == "build" else 0,
+            "return": ["attempt", "stage", "artifacts", "verdict", "evidence", "risks", "blockers"],
+        }
+    binding = card_json_object(fields, "run binding")
+    if binding and fields.get("owned files") and args.next != "merge":
+        names = [n.strip() for n in fields["owned files"].split(",")][:12]
+        try:
+            index = _source.lookup(pathlib.Path(binding["worktree"]), args.run_dir, names,
+                                   strict=False, persist=args.cmd == "prepare")
+            if index["files"]:
+                out["source_locations"] = list(index["files"])
+                out["source_rescanned"] = index["rescanned"]
+        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError):
+            pass
+    if args.next in TEST_STAGES | WRITER_STAGES or "test-lite" in bundle:
+        checks = check_inputs(args.run_dir / "04-tasks.md")
+        if checks:
+            out["check_order"] = check_order(args.run_dir, fields, checks, stage=args.next)
+    return out
+
+
+def check_order(run_dir, fields, checks, paths=(), stage=None):
+    if not checks:
+        return []
+    plan = run_dir / "04-tasks.md"
+    changed = set(paths)
+    binding = card_json_object(fields, "run binding")
+    if binding and not changed:
+        root = pathlib.Path(binding["worktree"])
+        result = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--no-renames", "-z",
+                                 "--untracked-files=all"], capture_output=True)
+        if result.returncode == 0:
+            changed.update(os.fsdecode(item[3:]) for item in result.stdout.split(b"\0") if item)
+        changed.update(p.strip() for p in fields.get("owned files", "").split(",") if p.strip())
+    affected = set()
+    for _, cells in section_rows(plan, "Vertical slices"):
+        if len(cells) >= 5 and changed.intersection(p.strip(" `") for p in cells[4].split(",")):
+            affected.add(cells[0].strip("*`"))
+            if len(cells) >= 7:
+                affected.add(cells[6].partition(":")[0])
+    for _, cells in section_rows(plan, "Planned tests"):
+        if len(cells) >= 2 and cells[1] in affected:
+            affected.add(cells[0])
+    prior = _stats.recent(run_dir.parent, exclude=run_dir)[0] if binding else []
+    counts = _stats.occurrences(prior)
+    stages = [stage] if stage in TEST_STAGES else TEST_STAGES
+    history = {case: sum(counts[_stats.failure_key(run_dir, name, case, checks)] for name in stages)
+               for case in checks}
+    return _stats.prioritize(checks, affected, history)
+
+
+def cmd_check_inputs(args: argparse.Namespace) -> dict:
+    _, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    environment = require_single_line(args.environment, "--environment")
+    if not observed(environment):
+        raise SystemExit("Supply the actual test environment")
+    plan = check_inputs(args.run_dir / "04-tasks.md")
+    order = check_order(args.run_dir, fields, plan, args.changed)
+    return {"ok": True, "action": "check-inputs", "environment": environment, "order": order,
+            "checks": {case: execution_inputs(plan[case], environment) for case in order}}
+
+
+def author_inputs(run_dir, stage):
+    if stage == "skim":
+        return artifact_fingerprint(run_dir, ("01-idea.md", "01a-gate-a.md"))
+    # A design worker may edit its own artifacts, but its upstream evidence must stay current.
+    return artifact_fingerprint(run_dir, (name for name in PROMPT_INPUTS[stage] if name not in DESIGN_WRITES[stage]))
+
+
+def evidence_inputs(run_dir: pathlib.Path, fields: dict[str, str]) -> str:
+    return artifact_fingerprint(run_dir, ("03-design.md", "04-tasks.md")) + ":" + fields["gate b settle gen"]
+
+
+def reset_worker_verdicts(run_dir: pathlib.Path, stage: str, bundle: list[str]) -> None:
+    test_log = run_dir / "06-test-log.md"
+    if stage == "smoke":
+        reset_test_evidence(run_dir)
+    elif stage in TEST_STAGES or "test-lite" in bundle:
+        reset_result_in_file(test_log)
+        for field in ("Test path last run", "Verified revision", "Updated"):
+            reset_field_in_file(test_log, field, "none")
+    if stage.startswith("lens-"):
+        reset_result_in_file(run_dir / f"05-{stage}.md")
+        set_section_result(run_dir / "05-review-log.md", "Merged", "pending")
+    for section in CODE_REVIEW_SECTIONS.get(stage, ()):
+        set_section_result(run_dir / "05-review-log.md", section, "pending")
+
+
+def cmd_dispatch(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    field = next((key for key in ("Design dispatch", "Design review dispatch")
+                  if card_json_object(fields, key.lower())), "Evidence dispatch")
+    current = card_json_object(fields, field.lower())
+    router = load_router()
+    if args.worker is not None and not (args.stage or args.bind):
+        raise SystemExit("--worker requires --stage or --bind")
+    worker = require_single_line(args.worker, "--worker") if args.worker is not None else ""
+    if args.stage:
+        route = router.evaluate(args.run_dir)
+        if route["validation_errors"] or route["next"] != args.stage or route.get("receipt") not in {"design", "evidence"}:
+            raise SystemExit(f"Evidence stage is not ready: {route['reason']}")
+        if route["receipt"] == "design":
+            field = "Design dispatch"
+            revision = cmd_revision(args)["revision"]
+            lines = set_field(lines, "Design retry", "none")
+        else:
+            revision = fields["last verify revision"]
+            require_current_revision(args, revision)
+        assignment = {
+            "id": uuid.uuid4().hex, "stage": args.stage, "worker": worker,
+            "revision": revision,
+            "inputs": (author_inputs(args.run_dir, args.stage) if field == "Design dispatch"
+                       else evidence_inputs(args.run_dir, fields)),
+            "generation": fields["gate b settle gen"],
+            "bundle": route.get("bundle", []),
+        }
+        lines = append_run_log(lines, f"{field} reserved · {args.stage} · {assignment['id']}")
+    elif args.bind:
+        if not current or current["id"] != args.bind or not worker:
+            raise SystemExit("Bind the in-flight dispatch ID with --worker <observed-id>")
+        _, owner = current_model_assignment(fields, current["stage"])
+        if owner and owner != worker:
+            raise SystemExit("A different worker is bound to this dispatch")
+        assignment = {**current, "worker": worker}
+    elif args.retry:
+        if not current or current["id"] != args.retry or not args.evidence:
+            raise SystemExit("Retry requires the in-flight dispatch and evidence its worker stopped")
+        evidence = require_single_line(args.evidence, "--evidence")
+        lines = append_run_log(lines, f"{field} released · {current['stage']} · {args.retry} · {evidence}")
+        # A stopped worker may have written a partial pass. Require the stage to produce fresh verdicts.
+        if field == "Design dispatch":
+            lines = set_field(lines, "Design retry", current["stage"])
+        elif field == "Design review dispatch":
+            for name in DESIGN_REVIEW_OUTPUTS[current["stage"]]:
+                reset_result_in_file(args.run_dir / name)
+        else:
+            reset_worker_verdicts(args.run_dir, current["stage"], current["bundle"])
+        assignment = {}
+    else:
+        return {"ok": True, "action": "dispatch", "dispatch": current}
+    save_attempts(card, set_field(lines, field, json.dumps(assignment)), "released" if args.retry else "settled")
+    return {"ok": True, "action": "dispatch", "dispatch": assignment}
+
+
+def cmd_retry_failure(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    failures = card_json_object(fields, "open failures")
+    failure = failures.get(args.stage, {})
+    if failure.get("id") != args.id:
+        raise SystemExit("Supply the currently recorded stage and failure ID")
+    if active_workers(fields):
+        raise SystemExit("Reconcile the active worker before retrying the failure")
+    evidence = require_single_line(args.evidence, "--evidence")
+    if failure.get("exhausted"):
+        quote = require_single_line(args.quote or "", "--quote")
+        evidence += f" · user: {json.dumps(quote)}"
+    counts = card_json_object(fields, "repair counts")
+    counts.pop(failure["key"], None)
+    if failure["kind"] != "regression":
+        reset_worker_verdicts(args.run_dir, failure["stage"], [])
+    lines = set_field(lines, "Repair counts", json.dumps(counts))
+    failures.pop(args.stage)
+    lines = set_field(lines, "Open failures", json.dumps(failures))
+    write_lines(card, append_run_log(lines, f"Retry check · {args.id} · {evidence}"))
+    return {"ok": True, "action": "retry-failure", "route": load_router().evaluate(args.run_dir)}
+
+
+def worker_verdict(run_dir: pathlib.Path, stage: str, revision: str) -> str | None:
+    if stage in TEST_STAGES:
+        return read_first_result(run_dir / "06-test-log.md")
+    if stage.startswith("lens-"):
+        return review_result(run_dir / f"05-{stage}.md", revision)
+    sections = CODE_REVIEW_SECTIONS.get(stage)
+    if not sections:
+        return None
+    results = [review_result(run_dir / "05-review-log.md", revision, section) for section in sections]
+    if "needs fix" in results:
+        return "needs fix"
+    return "clean" if all(result == "clean" for result in results) else None
+
+
+def record_failure(args: argparse.Namespace, lines: list[str], stage: str, *, bound: bool) -> list[str]:
+    fields, _ = parse_card("\n".join(lines))
+    verdict = worker_verdict(args.run_dir, stage, fields.get("last verify revision", ""))
+    failed = verdict in {"fail", "smoke-fail", "needs fix"}
+    supplied = (args.failure_kind, args.failure_id, args.failure_evidence)
+    if any(supplied) and not all(supplied):
+        raise SystemExit("Record a failure with --failure-kind, --failure-id and --failure-evidence")
+    if bound and failed and not all(supplied):
+        raise SystemExit("Record the failed check or finding and its classification before finishing")
+    if args.failure_kind and not is_evidence_stage(stage):
+        raise SystemExit("Failure classification applies to review and test stage returns")
+    if args.failure_kind == "regression" and not failed:
+        raise SystemExit("A regression receipt requires a failing verdict")
+    if bound and not args.failure_kind and verdict not in {"clean", "success", "smoke-pass"}:
+        raise SystemExit("Evidence finish requires a verdict or a classified blocker")
+    if not failed and not args.failure_kind and verdict not in {"clean", "success", "smoke-pass"}:
+        return lines
+    kind = args.failure_kind or "regression"
+    if verdict == "needs fix":
+        metrics = card_json_object(fields, "worker metrics")
+        metrics["review_failures"] = metrics.get("review_failures", 0) + 1
+        lines = set_field(lines, "Worker metrics", json.dumps(metrics))
+    generation = fields.get("gate b settle gen", "0")
+    counts = card_json_object(fields, "repair counts")
+    failures = card_json_object(fields, "open failures")
+    if not failed and not args.failure_kind:
+        counts = {key: count for key, count in counts.items() if not key.startswith(f"{generation}/{stage}/")}
+        failures.pop(stage, None)
+    else:
+        identifier = require_single_line(args.failure_id or stage, "--failure-id")
+        evidence = require_single_line(args.failure_evidence or f"{stage}: {verdict}", "--failure-evidence")
+        key = f"{generation}/{stage}/{identifier}"
+        count = min(counts.get(key, 0) + 1, REPAIR_LIMIT) if kind == "regression" else counts.get(key, 0)
+        counts[key] = count
+        failures[stage] = {"failure_key": _stats.failure_key(args.run_dir, stage, identifier), "id": identifier, "stage": stage, "kind": kind, "key": key,
+                           "generation": generation, "evidence": evidence, "exhausted": count >= REPAIR_LIMIT}
+        lines = append_run_log(lines, f"Check {identifier} · {kind} · {count}/{REPAIR_LIMIT} · {evidence}")
+    lines = set_field(lines, "Repair counts", json.dumps(counts))
+    return set_field(lines, "Open failures", json.dumps(failures))
 
 
 def load_scope_baseline(run_dir: pathlib.Path, lines: list[str], comparison: str) -> dict:
@@ -997,6 +1684,8 @@ def cmd_scope(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
     snapshots_path = args.run_dir / ".scope-baselines.json"
     snapshots = json.loads(snapshots_path.read_text(encoding="utf-8")) if snapshots_path.is_file() else {}
+    if args.specialist_slots is not None and (args.stage != "build" or args.specialist_slots < 1):
+        raise SystemExit("Enable positive --specialist-slots only for Build")
     if args.compare:
         if args.owned or args.baseline or args.git_baseline or args.stage:
             raise SystemExit("Use --compare independently of baseline or scope updates")
@@ -1007,11 +1696,19 @@ def cmd_scope(args: argparse.Namespace) -> dict:
         router = load_router()
         fields, _ = router.parse_card("\n".join(lines))
         route = router.evaluate(args.run_dir)
+        if args.specialist_slots and fields.get("model policy") != "required":
+            raise SystemExit("Preflight models before enabling Build specialists")
         if not args.git_baseline or not args.owned or args.baseline:
             raise SystemExit("A writer dispatch requires --owned and --git-baseline")
         if route["validation_errors"] or route["next"] != args.stage or "design-backloop" in router.active_stale_flags(fields):
             raise SystemExit(f"Writer stage is not ready: {route['reason']}")
     owned = require_single_line(args.owned, "--owned") if args.owned else None
+    if args.stage and (raw := get_field(lines, "Micro plan")):
+        plan = json.loads(raw)
+        if (args.stage != "build" or owned != plan["file"] or args.specialist_slots
+                or not _micro.matches(args.run_dir, discover_repo_root(args.run_dir), plan, "original")):
+            promote_micro(args.run_dir, card, lines)
+            raise SystemExit("Scope or plan changed. Micro upgraded to full. Re-route before Build.")
     if owned:
         lines = set_field(lines, "Owned files", owned, section="## Runtime")
     baseline = require_single_line(args.baseline, "--baseline") if args.baseline else None
@@ -1033,10 +1730,15 @@ def cmd_scope(args: argparse.Namespace) -> dict:
     if args.stage:
         attempt = {"id": uuid.uuid4().hex, "stage": args.stage, "baseline": baseline,
                    "generation": get_field(lines, "Gate B settle gen") or "0"}
+        if fields.get("model policy") == "required":
+            fields["confidence"] = design_confidence(args.run_dir, fields.get("confidence", ""))
+            attempt["target"] = stage_target(args.stage, fields)
+        if args.specialist_slots:
+            attempt["slots"] = args.specialist_slots
         lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
         lines = append_run_log(lines, f"Writer reserved · {args.stage} · {attempt['id']}")
         out["writer_attempt"] = attempt["id"]
-    write_lines(card, lines)
+    save_attempts(card, lines)
     return out
 
 
@@ -1058,6 +1760,7 @@ def cmd_writer(args: argparse.Namespace) -> dict:
     elif args.retry is not None:
         if not attempt or attempt["id"] != args.retry or not args.evidence:
             raise SystemExit("--retry requires the in-flight attempt and evidence its writer stopped or never launched")
+        require_joined(attempt)
         if attempt.get("verify"):
             raise SystemExit("Finish the recorded Verify receipt before retrying this writer")
         evidence = require_single_line(args.evidence, "--evidence")
@@ -1066,7 +1769,7 @@ def cmd_writer(args: argparse.Namespace) -> dict:
     else:
         return {"ok": True, "action": "writer", "attempt": attempt}
     lines = set_field(lines, "Writer attempt", json.dumps(attempt), section="## Runtime")
-    write_lines(card, lines)
+    save_attempts(card, lines, "released" if args.retry else "settled")
     return {"ok": True, "action": "writer", "attempt": attempt}
 
 
@@ -1238,7 +1941,7 @@ def cmd_gate_c_start(args: argparse.Namespace) -> dict:
     ledger[args.action].update(state="running", attempt=attempt, **binding)
     lines = set_field(lines, "Gate C execution", json.dumps(ledger), section="## Gates & Verify")
     lines = append_run_log(lines, f"Gate C started · {args.action} · {json.dumps(observed)}")
-    write_lines(card, lines)
+    save_attempts(card, lines)
     return {"ok": True, "action": "gate-c-start", "dispatch": args.action, "target": observed,
             "revision": args.revision, "attempt": attempt, **binding}
 
@@ -1254,6 +1957,13 @@ def cmd_gate_c_result(args: argparse.Namespace) -> dict:
             or not evidence or len(evidence.splitlines()) != 1):
         raise SystemExit("Gate C result requires the in-flight action, its attempt ID, and one line of observed evidence")
     if args.result == "success":
+        if args.model_worker or not args.reconciled:
+            require_model_receipt(args.run_dir, fields, "merge", args.attempt, args.model_worker)
+        elif fields.get("model policy") == "required":
+            # The parent can settle a completed external side effect using
+            # independent provider evidence if the worker result was lost.
+            reconciliation = require_single_line(args.reconciled, "--reconciled")
+            lines = append_run_log(lines, f"Gate C model receipt unavailable · independently observed: {reconciliation}")
         if not args.source_commit:
             raise SystemExit("A success receipt requires the observed --source-commit")
         if entry.get("source_commit"):
@@ -1285,7 +1995,7 @@ def cmd_gate_c_result(args: argparse.Namespace) -> dict:
         elif all(item["state"] == "success" for item in ledger.values()):
             lines = set_field(lines, "Status", "paused", section="## Core")
     lines = append_run_log(lines, f"Gate C result · {args.action} · {args.result} · {json.dumps(evidence)}")
-    write_lines(card, lines)
+    save_attempts(card, lines, "settled" if args.result == "success" else "released")
     out = {"ok": True, "action": "gate-c-result", "recorded": args.action, "result": args.result}
     if args.result == "success":
         out.update(source_commit=entry["source_commit"], source_tree=entry["source_tree"])
@@ -1355,6 +2065,10 @@ def cmd_note(args: argparse.Namespace) -> dict:
         )
         lines = add_note_token(lines, note_entry)
         lines = add_provenance(lines, prov_key, detail)
+        if get_field(lines, "Micro plan") and tok.lower() in {
+            "operational-security", "performance-check", "breaking-change", "destructive-migration", "gate-b-blocking"
+        }:
+            return promote_micro(args.run_dir, card, lines)
         if tok.lower() in {"operational-security", "performance-check"} and (
             (get_field(lines, "Review profile") or "").lower() == "skip-review"
         ):
@@ -1422,7 +2136,7 @@ def update_author_families(lines: list[str], design_fam: str | None, code_fam: s
         families = author_families(lines, category)
         if family is not None:
             family = model_family(family, label)
-            if family.casefold() not in {known.casefold() for known in families}:
+            if canonical_family(family) not in {canonical_family(known) for known in families}:
                 families.append(family)
         recorded.append(f"{category}: {', '.join(families) or 'none'}")
     return set_field(lines, "Author families", " | ".join(recorded), section="## Runtime")
@@ -1430,6 +2144,8 @@ def update_author_families(lines: list[str], design_fam: str | None, code_fam: s
 
 def cmd_worker_family(args: argparse.Namespace) -> dict:
     card, lines = load_card(args.run_dir)
+    if get_field(lines, "Model policy") == "required":
+        raise SystemExit("Use worker-model to record families on a preflighted card")
     stage = args.stage
     if not is_valid_stage(stage):
         raise SystemExit(f"Unknown --stage '{stage}'")
@@ -1444,11 +2160,214 @@ def cmd_worker_family(args: argparse.Namespace) -> dict:
         existing = author_families(lines, category)
         if not existing:
             raise SystemExit(f"Review independence cannot be verified: no recorded {category} author family")
-        if family.casefold() in {known.casefold() for known in existing}:
+        if canonical_family(family) in {canonical_family(known) for known in existing}:
             raise SystemExit(f"Review independence requires a family outside the recorded {category} authors: {', '.join(existing)}")
     elif stage != "merge":
         raise SystemExit(f"No worker model-family policy for stage {stage}")
     return {"ok": True, "action": "worker-family", "stage": stage, "family": family}
+
+
+def cmd_model_plan(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    route = load_router().evaluate(args.run_dir)
+    stage = route.get("model_stage", route["next"])
+    cache = args.run_dir / ".launcher-inventory.json"
+    if args.reuse_inventory:
+        if args.inventory is not None or cache.is_symlink() or not cache.is_file():
+            raise SystemExit("Reuse requires a previously saved run inventory and no --inventory")
+        args.inventory = str(cache)
+    if args.inventory is None:
+        if args.same_family_quote or args.strict or args.policy:
+            raise SystemExit("Provide --inventory to change the model plan")
+        return {"ok": True, "action": "model-plan", "plan": card_json_object(fields, "model plan"),
+                "blocker": model_plan_error(args.run_dir, fields, stage)}
+    if args.policy and (args.strict or not args.same_family_quote):
+        raise SystemExit("Explicit fallback policy requires --same-family-quote")
+    policy = args.policy or ("economy" if args.same_family_quote else fields.get("review policy", "economy"))
+    if args.strict:
+        policy = "strict"
+    if args.same_family_quote and not fallback_eligible(args.run_dir, fields):
+        raise SystemExit("Same-family review requires an eligible simple local run")
+    approval = "" if args.strict else (
+        require_single_line(args.same_family_quote, "--same-family-quote") if args.same_family_quote
+        else fields.get("same family approval", "")
+    )
+    try:
+        raw = sys.stdin.read() if args.inventory == "-" else pathlib.Path(args.inventory).read_text(encoding="utf-8")
+        supplied = json.loads(raw)
+        inventory = inventory_rows(supplied)
+        history = {}
+        if args.history or fields.get("micro plan"):
+            runs, _ = _stats.recent(args.run_dir.parent, exclude=args.run_dir)
+            history = _stats.history_scores(runs, "micro" if fields.get("micro plan") else fields["mode"])
+        plan = select_plan(inventory, fields, policy=policy, stage=stage, history=history,
+                           allow_fallback=bool(approval) and fallback_eligible(args.run_dir, fields))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Model preflight blocked: {exc}") from exc
+    prior = card_json_object(fields, "model plan")
+    policy = policy if approval else "strict"
+    changed = (plan != prior or approval != fields.get("same family approval", "")
+               or policy != fields.get("review policy", "strict"))
+    if changed and (
+        evidence_dispatch(fields) or recorded_writer(lines) or parse_csv_tokens(fields.get("pending parallel"))
+        or card_json_object(fields, "design dispatch") or card_json_object(fields, "design review dispatch")
+        or any(item["state"] == "running" for item in load_router().gate_c_ledger(fields).values())
+    ):
+        raise SystemExit("Reconcile in-flight attempts before changing the model plan")
+    if fields.get("same family evidence") == "yes" and (
+        policy != fields.get("review policy", "economy") or not any(
+            plan.get(role, {}).get("same_family") for role in ("design-review", "code-review")
+        )
+    ):
+        # Clear old verdicts before enabling a stricter plan. The original
+        # Gate B approval then points to stale inputs and must be renewed.
+        for name in {name for outputs in DESIGN_REVIEW_OUTPUTS.values() for name in outputs}:
+            reset_result_in_file(args.run_dir / name)
+        for path in (args.run_dir / "05-review-log.md", *args.run_dir.glob("05-lens-*.md")):
+            reset_result_in_file(path)
+        reset_test_evidence(args.run_dir)
+        lines = set_field(lines, "Design review receipts", "{}")
+        lines = set_field(lines, "Same family evidence", "no")
+        lines = update_stale_flags(lines, add=["review-stale", "test-stale"])
+    if not args.reuse_inventory:
+        # Never cache arbitrary launcher metadata, credentials or environment details.
+        allowed = {"model", "family", "runtime", "roles", "efforts", "tier", "priority"}
+        cleaned = [{k: v for k, v in row.items() if k in allowed} for row in supplied]
+        write_text_atomic(cache, json.dumps(cleaned, separators=(",", ":")))
+    lines = set_field(lines, "Model policy", "required")
+    lines = set_field(lines, "Model plan", json.dumps(plan, separators=(",", ":")))
+    lines = set_field(lines, "Review policy", policy)
+    lines = set_field(lines, "Same family approval", approval)
+    lines = append_run_log(lines, "Model pairs preflighted" + (
+        f" · same-family consent: {json.dumps(approval)}" if args.same_family_quote else ""
+    ))
+    write_lines(card, lines)
+    return {"ok": True, "action": "model-plan", "plan": plan}
+
+
+def current_model_assignment(fields: dict[str, str], stage: str) -> tuple[str | None, str | None]:
+    for item in active_workers(fields).values():
+        if item["stage"] == stage:
+            return item["attempt"], item["worker"]
+    return None, None
+
+
+def validate_worker_model(run_dir: pathlib.Path, fields: dict[str, str], stage: str, worker: dict) -> None:
+    role = model_role(stage)
+    if role not in {"design", "code"} and (blocker := model_plan_error(run_dir, fields, stage)):
+        raise ValueError(blocker)
+    if not card_json_object(fields, "model plan").get(role):
+        raise ValueError(f"No selected model for {stage}")
+    if role != "design":
+        fields = {**fields, "confidence": design_confidence(run_dir, fields.get("confidence", ""))}
+    selection = selection_for(stage, fields)
+    if any(worker[key] != selection[key] for key in ("runtime", "model", "family")):
+        raise ValueError(f"Observed {worker['runtime']}/{worker['model']} differs from the preflight selection")
+    if role in {"design-review", "code-review"}:
+        author_role = role.removesuffix("-review")
+        authors = recorded_author_families(fields, author_role)
+        if not authors:
+            raise ValueError("Recover observed author families before accepting this reviewer")
+        if any(item["worker"] == worker["worker"] and model_role(item["stage"]) == author_role
+               for item in card_json_object(fields, "worker models").values()):
+            raise ValueError("Review requires a fresh worker separate from the author")
+        if worker["family"] in authors and not (
+            selection.get("same_family") and fields.get("same family approval") and fallback_eligible(run_dir, fields)
+        ):
+            raise ValueError("Observed reviewer shares a family with a recorded author")
+    if worker["effort"] not in selection["efforts"]:
+        raise ValueError(f"Observed effort {worker['effort']} is outside the launchable inventory for this model")
+
+
+def cmd_worker_model(args: argparse.Namespace) -> dict:
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    if fields.get("model policy") != "required":
+        raise SystemExit("Preflight the model plan before recording worker metadata")
+    stage = args.stage
+    role = model_role(stage)
+    if not role or not is_valid_stage(stage):
+        raise SystemExit(f"Unknown worker stage {stage}")
+    attempt = require_single_line(args.attempt, "--attempt")
+    worker_id = require_single_line(args.worker, "--worker")
+    active, assigned = current_model_assignment(fields, stage)
+    if active is None:
+        raise SystemExit("Record model metadata against the currently authorized worker attempt")
+    elif active != attempt or (assigned and worker_id != assigned):
+        raise SystemExit("Worker model receipt does not match the active attempt and worker")
+    elif args.cmd == "bind-and-record" and not assigned:
+        for label in ("Writer attempt", "Design dispatch", "Design review dispatch", "Evidence dispatch"):
+            item = card_json_object(fields, label.lower())
+            if item.get("id") == attempt and item.get("stage") == stage:
+                item["worker"] = worker_id
+                lines = set_field(lines, label, json.dumps(item))
+                fields, _ = parse_card("\n".join(lines))
+                break
+        else:
+            raise SystemExit("Use the dedicated parallel, specialist or delivery binding command")
+    elif (role == "design" or stage in WRITER_STAGES or is_evidence_stage(stage) or stage in parse_csv_tokens(fields.get("pending parallel"))) and not assigned:
+        raise SystemExit("Bind the observed worker to the dispatch before recording its model")
+    family = canonical_family(model_family(args.family, "--family"))
+    model = require_single_line(args.model, "--model")
+    metadata = {
+        "worker": worker_id, "stage": stage, "runtime": require_single_line(args.runtime, "--runtime"),
+        "model": model, "family": family, "effort": args.effort,
+        "generation": fields.get("gate b settle gen", "0"),
+    }
+    audits = card_json_object(fields, "worker models")
+    key = f"{attempt}/{stage}"
+    planned = selection_for(stage, fields)
+    if planned.get("rates") and planned["model"] == model:
+        metadata["rates"] = planned["rates"]
+    prior = audits.get(key)
+    if prior and prior["worker"] != worker_id:
+        raise SystemExit("A different worker already has a model receipt for this attempt")
+    if prior and prior["generation"] != metadata["generation"]:
+        raise SystemExit("Use a fresh worker attempt after the Gate B generation changes")
+    if prior and prior.get("rejected"):
+        raise SystemExit("Use a fresh worker attempt after an incompatible model substitution")
+    if prior:
+        if prior != metadata:
+            raise SystemExit("Worker metadata is immutable. Reconcile and reserve a new attempt")
+        return {"ok": True, "action": "worker-model", "attempt": attempt, **metadata}
+    try:
+        validate_family(model, family)
+        validate_worker_model(args.run_dir, fields, stage, metadata)
+    except ValueError as exc:
+        audits[key] = {**metadata, "rejected": str(exc)}
+        lines = set_field(lines, "Worker models", json.dumps(audits))
+        if role in {"design", "code"}:
+            # A model substitution may have already contributed edits.
+            lines = update_author_families(lines, family if role == "design" else None, family if role == "code" else None)
+        write_lines(card, append_run_log(lines, f"Worker model rejected · {key} · {json.dumps(metadata)}"))
+        raise SystemExit(f"Worker model rejected: {exc}") from exc
+    if role in {"design", "code"}:
+        lines = update_author_families(lines, family if role == "design" else None, family if role == "code" else None)
+    selection = card_json_object(fields, "model plan")[role]
+    if selection.get("same_family"):
+        lines = set_field(lines, "Same family evidence", "yes")
+    audits[key] = metadata
+    lines = set_field(lines, "Worker models", json.dumps(audits))
+    write_lines(card, append_run_log(lines, f"Worker model · {key} · {json.dumps(metadata)}"))
+    return {"ok": True, "action": "worker-model", "attempt": attempt, **metadata}
+
+
+def require_model_receipt(run_dir: pathlib.Path, fields: dict[str, str], stage: str,
+                          attempt: str | None, worker: str | None) -> None:
+    if fields.get("model policy") != "required" or model_role(stage) is None:
+        return
+    metadata = card_json_object(fields, "worker models").get(f"{attempt}/{stage}")
+    if not attempt or not worker or not metadata or metadata["worker"] != worker:
+        raise SystemExit(f"{stage} requires effective worker-model metadata for its attempt")
+    if metadata.get("rejected"):
+        raise SystemExit(f"{stage} requires a fresh worker after an incompatible model substitution")
+    if metadata["generation"] != fields.get("gate b settle gen", "0"):
+        raise SystemExit(f"{stage} worker model receipt belongs to an earlier Gate B generation")
+    try:
+        validate_worker_model(run_dir, fields, stage, metadata)
+    except ValueError as exc:
+        raise SystemExit(f"Worker model receipt is no longer eligible: {exc}") from exc
 
 
 def cmd_finish(args: argparse.Namespace) -> dict:
@@ -1456,6 +2375,89 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     stage = require_single_line(args.stage, "--stage")
     if not is_valid_stage(stage):
         raise SystemExit(f"Unknown --stage '{stage}' (expected a valid stage ID from SKILL_MAP, lens-<id>, or step-0)")
+    fields, _ = parse_card("\n".join(lines))
+    verify_original = None
+    if args.cmd == "settle-and-route":
+        if args.revision and args.result != "pass":
+            raise SystemExit("--revision requires --result pass")
+        args.route = True
+        if args.result:
+            if any((args.clear_review_stale, args.clear_test_stale, args.clear_design_stale, args.sync_merged)):
+                raise SystemExit("Settle the writer before changing stale flags or syncing review results")
+            attempt = recorded_writer(lines)
+            if (stage not in WRITER_STAGES or not attempt or attempt["stage"] != stage
+                    or attempt.get("worker") != args.writer_worker or not args.writer_worker):
+                raise SystemExit("Combined Verify requires the bound writer and matching stage")
+            args.scope_compare = "dispatch" if args.result == "pass" else None
+            if args.result == "fail":
+                comparison = compare_saved_scope(args, lines, "dispatch")
+                if comparison["head_changed"] or comparison["out_of_scope"]:
+                    raise SystemExit(f"Verify scope changed: {json.dumps(comparison)}")
+            if not attempt.get("verify"):
+                verify_original = lines
+            lines = verified_lines(args, lines)
+            fields, _ = parse_card("\n".join(lines))
+    elif args.result or args.revision:
+        raise SystemExit("Use settle-and-route for combined Verify")
+    design = card_json_object(fields, "design dispatch")
+    if design or (model_role(stage) == "design" and fields.get("model policy") == "required"):
+        receipt = {"stage": stage, "id": args.model_attempt, "worker": args.model_worker}
+        if not design and receipt == card_json_object(fields, "last design receipt"):
+            out = {"ok": True, "action": "finish", "stage": stage, "replayed": True}
+            if args.route:
+                out["route"] = load_router().evaluate(args.run_dir)
+            return out
+        if not design or not args.model_worker or any(design.get(k) != v for k, v in receipt.items()):
+            raise SystemExit("Design finish requires its reserved attempt and bound worker")
+        if design.get("generation") != fields["gate b settle gen"]:
+            raise SystemExit("Reconcile design after generation change")
+        bundled = design.get("bundle", [])
+        if "gate-a" in bundled and read_first_result(args.run_dir / "01a-gate-a.md") != "ok":
+            if any((args.run_dir / name).exists() for name in ("02-skim.md", "02-analysis.md")):
+                raise SystemExit("Gate A unpaid. Reconcile premature skim or analysis artifacts")
+            if args.status != "paused":
+                raise SystemExit("Pause for Gate A escalation before continuing")
+        if "analyze" in bundled and args.status != "paused":
+            if any(read_first_result(args.run_dir / name) != "done" for name in ("02-skim.md", "02-analysis.md")):
+                raise SystemExit("Complete both skim and analyze or reconcile the interrupted assignment")
+        if design["inputs"] != author_inputs(args.run_dir, stage):
+            raise SystemExit("Design inputs changed. Reconcile the worker before retrying")
+        require_current_revision(args, design["revision"])
+        require_model_receipt(args.run_dir, fields, stage, args.model_attempt, args.model_worker)
+        lines = set_field(lines, "Design dispatch", "{}")
+        lines = set_field(lines, "Last design receipt", json.dumps(receipt))
+    if card_json_object(fields, "design review dispatch") and not args.review_dispatch:
+        raise SystemExit("Reconcile the active design review first")
+    active_dispatch = evidence_dispatch(fields)
+    bound_evidence = is_evidence_stage(stage) and not args.parallel_done and (
+        fields.get("model policy") == "required" or card_json_object(fields, "run binding")
+    )
+    router = load_router()
+    if not active_dispatch and args.dispatch_id:
+        previous = card_json_object(fields, "last evidence receipt")
+        if previous == {"id": args.dispatch_id, "worker": args.dispatch_worker, "stage": stage}:
+            out = {"ok": True, "action": "finish", "stage": stage, "replayed": True}
+            if args.route:
+                out["route"] = router.evaluate(args.run_dir)
+            return out
+    if active_dispatch or bound_evidence or args.dispatch_id or args.dispatch_worker:
+        if (
+            not active_dispatch or active_dispatch["id"] != args.dispatch_id
+            or not args.dispatch_worker or active_dispatch["worker"] != args.dispatch_worker
+            or stage not in {active_dispatch["stage"], *active_dispatch["bundle"]}
+        ):
+            raise SystemExit("Evidence finish requires its in-flight dispatch, worker and assigned stage")
+        revision = active_dispatch["revision"]
+        if revision != fields.get("last verify revision") or active_dispatch["inputs"] != evidence_inputs(args.run_dir, fields):
+            raise SystemExit("Evidence inputs changed; reconcile the dispatch and rerun on current inputs")
+        require_current_revision(args, revision)
+        if stage == "test-lite" and active_dispatch["stage"] == "code-review-phase":
+            if worker_verdict(args.run_dir, "code-review-phase", revision) != "clean":
+                raise SystemExit("Bundled test finish requires both current code review verdicts")
+        require_model_receipt(args.run_dir, fields, active_dispatch["stage"], args.dispatch_id, args.dispatch_worker)
+        receipt = {"id": args.dispatch_id, "worker": args.dispatch_worker, "stage": stage}
+        lines = set_field(lines, "Last evidence receipt", json.dumps(receipt))
+        lines = set_field(lines, "Evidence dispatch", "{}")
     attempt = recorded_writer(lines)
     if args.writer_attempt or args.writer_worker or attempt:
         if (
@@ -1464,9 +2466,9 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             or not attempt.get("verify")
         ):
             raise SystemExit("Finish requires the in-flight writer attempt, its worker and a recorded Verify receipt")
+        require_model_receipt(args.run_dir, fields, stage, args.writer_attempt, args.writer_worker)
         lines = set_field(lines, "Writer attempt", "{}", section="## Runtime")
     review_stages = tuple(ISOLATED_DESIGN_REVIEWS) if stage == "api|db" else (stage,) if stage in ISOLATED_DESIGN_REVIEWS else ()
-    router = load_router()
     fields, _ = router.parse_card("\n".join(lines))
     dispatch = card_json_object(fields, "design review dispatch")
     strict_review = "design review receipts" in fields
@@ -1492,17 +2494,21 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             raise SystemExit("Each stage in a parallel batch requires a distinct worker ID")
         if len(supplied) != len(expected) or set(receipts) != expected or receipts != assigned:
             raise SystemExit("Parallel completion requires matching --parallel-worker STAGE=ID for each completed stage")
+        for item, worker in receipts.items():
+            require_model_receipt(args.run_dir, fields, item, fields.get("parallel attempt"), worker)
         if review_stages and (recorded_inputs == "none" or recorded_inputs != args.review_inputs):
             raise SystemExit("--review-inputs must match the recorded parallel dispatch")
         if stage.startswith("lens-"):
             revision = get_field(lines, "Last verify revision") or "none"
-            if revision != recorded_inputs or review_result(args.run_dir / f"05-{stage}.md", revision) not in {"clean", "needs fix", "pending"}:
+            if revision != recorded_inputs or review_result(args.run_dir / f"05-{stage}.md", revision) not in {"clean", "needs fix"}:
                 raise SystemExit("Parallel lens completion requires a verdict for the dispatch revision")
             require_current_revision(args, revision)
     elif stage in pending or args.parallel_worker:
         raise SystemExit("Use --parallel-done to record a pending worker's receipt")
     if strict_review and stage in DESIGN_REVIEW_OUTPUTS and not (done or args.review_dispatch):
         raise SystemExit("Design review finish requires --review-dispatch and --review-inputs")
+    if args.review_dispatch:
+        require_model_receipt(args.run_dir, fields, stage, args.review_dispatch, args.model_worker)
     if stage == "api|db" and (
         not args.review_inputs or not done
     ):
@@ -1569,6 +2575,8 @@ def cmd_finish(args: argparse.Namespace) -> dict:
                 raise SystemExit("Status 'done' requires a successful Gate C receipt for the requested endpoint")
         lines = set_field(lines, "Status", args.status, section="## Core")
     if args.author_design or args.author_code:
+        if fields.get("model policy") == "required":
+            raise SystemExit("Record effective author families through worker-model")
         lines = update_author_families(lines, args.author_design, args.author_code)
     if done:
         lines = update_parallel(lines, [item for item in pending if item not in done], workers)
@@ -1593,7 +2601,8 @@ def cmd_finish(args: argparse.Namespace) -> dict:
             rm_flags.append("review-stale")
         if args.clear_test_stale:
             test_log = args.run_dir / "06-test-log.md"
-            missing = unpaid_checks(args.run_dir, fields.get("last verify revision", ""))
+            missing = unpaid_checks(args.run_dir, fields.get("last verify revision", ""),
+                                    strict=fields.get("acceptance schema") == "2")
             if missing:
                 raise SystemExit("Cannot clear test-stale with unpaid acceptance evidence: " + ", ".join(missing))
             if profile == "skip-review":
@@ -1617,6 +2626,7 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     if args.round_bump:
         rnd = int(get_field(lines, "Round") or "0") + 1
         lines = set_field(lines, "Round", str(rnd), section="## Runtime")
+    lines = record_failure(args, lines, stage, bound=bool(active_dispatch or (done and stage.startswith("lens-"))))
     merged_synced = sync_merged_from_lenses(args.run_dir, lines) if (args.sync_merged or stage.startswith("lens-")) else None
     log_msg = require_single_line(args.log, "--log") if args.log else f"{stage} · done"
     if stale_reviews:
@@ -1628,17 +2638,27 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     lines = append_run_log(lines, log_msg)
     if stage == "fix-tdd-plan":
         reset_result_in_file(review, "pending")
+    if verify_original is not None:
+        apply_verify_resets(args, verify_original)
     if stage == "fix-tests" and get_field(lines, "Last Verify") == "verify-pass":
         reset_result_in_file(args.run_dir / "06-test-log.md", only_if={"fail"})
-    write_lines(card, lines)
+    route = None
+    if args.route or get_field(lines, "Stop after") in MILESTONES:
+        route = router.evaluate(args.run_dir, card_text="\n".join(lines))
+        lines = latch_milestone(lines, route)
+    save_attempts(card, lines, verified=args.result)
     out = {"ok": True, "action": "finish", "stage": stage}
+    if args.failure_id:
+        binding = card_json_object(fields, "run binding")
+        if binding:
+            saved = card_json_object(parse_card("\n".join(lines))[0], "open failures").get(stage, {})
+            if saved.get("failure_key"):
+                out.update(_memory.recall(pathlib.Path(binding["worktree"]), "", [], None, [saved["failure_key"]]))
     if stale_reviews:
         out["stale_review"] = ",".join(review.name for review in stale_reviews)
     if merged_synced:
         out["merged"] = merged_synced
-    if getattr(args, "route", False):
-        router = load_router()
-        route = router.evaluate(args.run_dir)
+    if args.route and route is not None:
         out["route"] = route
         if args.prompt and router.immediate_prompt_ready(route):
             out["prompt"] = router.load_prompt_block(args.run_dir, route["next"], bundle=route.get("bundle", ()))
@@ -1646,12 +2666,36 @@ def cmd_finish(args: argparse.Namespace) -> dict:
 
 
 def format_compact(out: dict) -> str:
+    result = _compact_body({k: v for k, v in out.items() if k not in {"budget", "usage_warning"}})
+    if "usage_warning" in out:
+        result += "\n" + out["usage_warning"]
+    if state := out.get("budget"):
+        coverage = " partial" if state["partial"] else ""
+        result += f"\nTokens{coverage} {state['observed']}/{state['limit']} · {state['threshold']}% threshold"
+        if state["threshold"] >= 75:
+            result += " · Reuse verified context, keep every required check."
+    return result
+
+
+def _compact_body(out: dict) -> str:
     """Return a single-line (or compact block for prompt/route) summary of a card-ops command."""
+    if out.get("action") == "worker-model":
+        return f"ok=worker-model | {out['stage']} | {out['worker']} | {out['model']}@{out['effort']}"
+    if out.get("action") == "model-plan" and out.get("plan"):
+        summary = [f"{key}={value['runtime']}/{value['model']}@{value['effort']}"
+                   + (f" ({value.get('policy', 'economy')} fallback)" if value.get("same_family") else "")
+                   for key, value in out["plan"].items()]
+        if out.get("blocker"):
+            summary.append(out["blocker"])
+        return " | ".join(summary)
     if out.get("action") == "prompt":
         return format_prompt_block(out)
     parts = [f"ok={out.get('action', 'done')}"]
     for k, v in out.items():
         if k in {"ok", "action", "route", "prompt"}:
+            continue
+        if k == "memory" and isinstance(v, list):
+            parts.append("memory=" + json.dumps(v, ensure_ascii=False, separators=(",", ":")))
             continue
         val = ",".join(str(x) for x in v) if isinstance(v, list) else str(v)
         parts.append(f"{k}={val or 'none'}")
@@ -1671,17 +2715,40 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("seed", help="Create streamlined 00-run.md")
     s.add_argument("run_dir", type=pathlib.Path)
     s.add_argument("--slug", required=True)
-    s.add_argument("--mode", required=True, choices=("simple", "full"))
+    s.add_argument("--token-budget", type=int)
+    migrate = sub.add_parser("migrate", help="Preview a supported v4 revision transition")
+    migrate.add_argument("run_dir", type=pathlib.Path)
+    migrate.add_argument("--apply", action="store_true")
+    migrate.add_argument("--from-revision")
+    migrate.set_defaults(func=cmd_migrate)
+    budget = sub.add_parser("budget", help="Inspect or change the advisory run token limit")
+    budget.add_argument("run_dir", type=pathlib.Path)
+    budget.add_argument("--tokens", type=int)
+    budget.set_defaults(func=cmd_budget)
+    s.add_argument("--mode", required=True, choices=("auto", "micro", "simple", "full"))
+    s.add_argument("--file", action="append", default=[])
+    s.add_argument("--before")
+    s.add_argument("--after")
+    s.add_argument("--author-family", help="Observed parent family for micro planning")
     s.add_argument("--profile", choices=("full", "lite", "skip-review"), help="Defaults to lite for simple and full for full mode")
     s.add_argument("--has", default="unknown,unknown,unknown,unknown", help="ui,api,db,auth")
     s.add_argument("--ideation-confirmed", default=None)
     s.add_argument("--next", default=None)
     s.add_argument("--endpoint", choices=("local", "delivery"), default="local")
+    s.add_argument("--stop-after", choices=(*MILESTONES, "none"), default="none")
+    s.add_argument("--bind-worktree", action="store_true", help="Bind the run to its Git worktree and skill revision")
+    s.add_argument("--repo-root", type=pathlib.Path)
     s.add_argument("--delivery-actions", help="Comma-separated Git actions explicitly requested by the user")
     s.add_argument("--delivery-target", action="append", default=[], help="ACTION=JSON of explicitly requested target fields")
     s.add_argument("--quote", help="Verbatim user request for Git delivery")
     s.add_argument("--force", action="store_true")
     s.set_defaults(func=cmd_seed)
+
+    milestone = sub.add_parser("milestone", help="Set or clear the requested planning stop")
+    milestone.add_argument("run_dir", type=pathlib.Path)
+    milestone.add_argument("--after", choices=(*MILESTONES, "none"), required=True)
+    milestone.add_argument("--quote", required=True, help="User instruction setting or clearing the stop")
+    milestone.set_defaults(func=cmd_milestone)
 
     lf = sub.add_parser("finish-local", help="Finish the verified worktree without a Git delivery action")
     lf.add_argument("run_dir", type=pathlib.Path)
@@ -1760,26 +2827,138 @@ def build_parser() -> argparse.ArgumentParser:
     gb_request.add_argument("--request-id", help="Record an unqualified affirmative reply to this request")
     gb.set_defaults(func=cmd_gate_b)
 
+    child = sub.add_parser("specialist", help="Track one nested Build writer under its lead")
+    child.add_argument("run_dir", type=pathlib.Path)
+    child.add_argument("--writer-attempt", required=True)
+    operation = child.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--reserve", metavar="SLICE")
+    operation.add_argument("--bind", metavar="ID")
+    operation.add_argument("--complete", metavar="ID")
+    operation.add_argument("--stopped", metavar="ID")
+    child.add_argument("--owned")
+    child.add_argument("--worker")
+    child.add_argument("--evidence")
+    child.add_argument("--runtime")
+    child.add_argument("--model")
+    child.add_argument("--family")
+    child.add_argument("--effort", choices=EFFORTS)
+    child.set_defaults(func=cmd_specialist)
+
+    workers = sub.add_parser("workers", help="Inspect active attempts, available batch slots and run metrics")
+    workers.add_argument("run_dir", type=pathlib.Path)
+    workers.set_defaults(func=cmd_workers)
+
     pl = sub.add_parser("parallel", help="Manage Pending parallel items")
     pl.add_argument("run_dir", type=pathlib.Path)
     parallel_action = pl.add_mutually_exclusive_group()
     parallel_action.add_argument("--set")
     parallel_action.add_argument("--worker", help="Record the worker ID as STAGE=ID")
     parallel_action.add_argument("--retry", help="Reset a pending stage after reconciling its worker")
+    pl.add_argument("--capacity", type=int, help="Concurrent slots available to this batch")
     pl.add_argument("--review-inputs", help="Shared review digest for a new isolated API/DB batch")
     pl.add_argument("--repo-root", type=pathlib.Path)
     pl.add_argument("--evidence", help="Observed evidence that a worker stopped or never launched")
     pl.set_defaults(func=cmd_parallel)
 
-    pr = sub.add_parser("prompt", help="Emit compact subagent handoff snapshot from 00-run.md")
+    source = sub.add_parser("source-index", help="Refresh symbol and import locations for tracked sources")
+    source.add_argument("run_dir", type=pathlib.Path)
+    source.add_argument("paths", nargs="+")
+    source.set_defaults(func=cmd_source_index)
+
+    memory = sub.add_parser("memory", help="Manage project hints shared across bound runs")
+    memory.add_argument("run_dir", type=pathlib.Path)
+    memory.set_defaults(func=cmd_memory)
+    operations = memory.add_subparsers(dest="operation", required=True)
+    operations.add_parser("list")
+    operations.add_parser("audit")
+    combine = operations.add_parser("consolidate", help="Merge selectors for identical current facts")
+    combine.add_argument("key")
+    combine.add_argument("duplicate")
+    save = operations.add_parser("save")
+    save.add_argument("key")
+    save.add_argument("--ttl-days", type=int, default=90)
+    feedback = operations.add_parser("feedback")
+    feedback.add_argument("key")
+    feedback.add_argument("rating", choices=("useful", "rejected"))
+    for flag in ("tag", "stage", "path", "failure"):
+        save.add_argument("--" + flag, action="append", default=[])
+    save.add_argument("--note", required=True)
+    save.add_argument("--source", required=True)
+    operations.add_parser("forget").add_argument("key")
+
+    brief = sub.add_parser("brief", help="Compact parent checkpoint and current route")
+    brief.add_argument("run_dir", type=pathlib.Path)
+    brief.add_argument("--refresh", action="store_true", help="Update tracked project discovery paths")
+    for parser in (s, brief):
+        parser.add_argument("--query", default="")
+        parser.add_argument("--changed", action="append", default=[])
+        parser.add_argument("--seen-memory")
+    brief.set_defaults(func=cmd_brief)
+
+    retro = sub.add_parser("retro", help="Refresh the retrospective for a closed run")
+    retro.add_argument("run_dir", type=pathlib.Path)
+    retro.set_defaults(func=cmd_retro)
+    stats = sub.add_parser("stats", help="Summarize local v4 runs")
+    stats.add_argument("run_dir", type=pathlib.Path, nargs="?", default=pathlib.Path(".my-docs/workflow/v4"))
+    stats.add_argument("--dashboard", action="store_true", help="Render a Markdown table")
+    stats.add_argument("--last", type=int, default=20)
+    stats.add_argument("--group-by", choices=("stage", "model"), action="append")
+    stats.add_argument("--compare", nargs=2, choices=("micro", "simple", "full"))
+    stats.add_argument("--bottlenecks", action="store_true")
+    stats.set_defaults(func=_stats.report)
+
+    metrics = sub.add_parser("usage", help="Record per-attempt usage or summarize observed totals")
+    metrics.add_argument("run_dir", type=pathlib.Path)
+    metrics.add_argument("--group-by", action="append", choices=("stage", "model"))
+    metrics.add_argument("--attempt")
+    metrics.add_argument("--stage")
+    metrics.add_argument("--parent", help="Unique ID for a parent usage delta")
+    metrics.add_argument("--model")
+    for key in METRICS:
+        metrics.add_argument("--" + key.replace("_", "-"), type=int)
+    metrics.set_defaults(func=cmd_usage)
+
+    pr = argparse.ArgumentParser(add_help=False)
     pr.add_argument("run_dir", type=pathlib.Path)
     pr.add_argument("--next", required=True, help="Expected Next stage id")
     pr.add_argument("--evidence-ref", action="append", default=[], help="Relevant ID=<artifact>#<section>, repeat as needed")
+    pr.add_argument("--retry-evidence", help="Observed change after repeated worker releases")
     pr.add_argument("--context-graph", help="Prepared graph provider, worktree scope and freshness details")
-    pr.set_defaults(func=cmd_prompt)
+    sub.add_parser("prompt", parents=[pr], help="Emit a reserved handoff").set_defaults(func=cmd_prompt)
+    prepare = sub.add_parser("prepare", parents=[pr], help="Reserve the current stage and emit its handoff")
+    prepare.add_argument("--owned")
+    prepare.add_argument("--specialist-slots", type=int)
+    prepare.set_defaults(func=cmd_prepare)
+
+    checks = sub.add_parser("check-inputs", help="Read the planned input fingerprint per check ID and environment")
+    checks.add_argument("run_dir", type=pathlib.Path)
+    checks.add_argument("--environment", required=True, help="Actual environment label used in the receipt")
+    checks.add_argument("--changed", action="append", default=[], help="Changed repo path to prioritize")
+    checks.add_argument("--history", action="store_true", help="Compatibility flag. History is automatic.")
+    checks.set_defaults(func=cmd_check_inputs)
+
+    assignment = sub.add_parser("dispatch", help="Reserve or reconcile design and evidence workers")
+    assignment.add_argument("run_dir", type=pathlib.Path)
+    change = assignment.add_mutually_exclusive_group()
+    change.add_argument("--stage")
+    change.add_argument("--bind", help="Bind a reserved dispatch to its observed worker ID")
+    change.add_argument("--retry", help="Release a stopped dispatch ID")
+    assignment.add_argument("--worker", help="Observed worker ID for --stage or --bind")
+    assignment.add_argument("--evidence", help="Observed proof a replaced worker stopped")
+    assignment.add_argument("--repo-root", type=pathlib.Path)
+    assignment.set_defaults(func=cmd_dispatch)
+
+    retry = sub.add_parser("retry-failure", help="Resume a check after resolving its blocker or authorizing another repair cycle")
+    retry.add_argument("run_dir", type=pathlib.Path)
+    retry.add_argument("--stage", required=True)
+    retry.add_argument("--id", required=True)
+    retry.add_argument("--evidence", required=True)
+    retry.add_argument("--quote", help="User direction authorizing another cycle after the repair cap")
+    retry.set_defaults(func=cmd_retry_failure)
 
     sc = sub.add_parser("scope", help="Record Owned files and Pre-dispatch baseline")
     sc.add_argument("run_dir", type=pathlib.Path)
+    sc.add_argument("--specialist-slots", type=int, help="Enable this many concurrent Build specialists")
     sc.add_argument("--owned", default=None)
     sc.add_argument("--baseline", default=None)
     sc.add_argument("--git-baseline", action="store_true")
@@ -1801,6 +2980,24 @@ def build_parser() -> argparse.ArgumentParser:
     family.add_argument("--stage", required=True)
     family.add_argument("--family", required=True, help="Verified model family from launcher metadata")
     family.set_defaults(func=cmd_worker_family)
+
+    models = sub.add_parser("model-plan", help="Preflight current assignments using the active launcher inventory")
+    models.add_argument("--history", action="store_true", help="Use comparable prior outcomes to break model ties")
+    models.add_argument("run_dir", type=pathlib.Path)
+    models.add_argument("--reuse-inventory", action="store_true", help="Reuse this run's confirmed unchanged catalog")
+    models.add_argument("--inventory", help="JSON array of launchable models, or - for standard input")
+    models.add_argument("--policy", choices=("balanced", "economy"), help="Explicit local fallback policy")
+    policy = models.add_mutually_exclusive_group()
+    policy.add_argument("--same-family-quote", help="User instruction consenting to eligible local same-family review")
+    policy.add_argument("--strict", action="store_true", help="Require cross-family review and revoke fallback consent")
+    models.set_defaults(func=cmd_model_plan)
+
+    worker_model = sub.add_parser("worker-model", aliases=["bind-and-record"], help="Record actual model metadata for a worker attempt")
+    worker_model.add_argument("run_dir", type=pathlib.Path)
+    for field in ("stage", "attempt", "worker", "runtime", "model", "family"):
+        worker_model.add_argument(f"--{field}", required=True)
+    worker_model.add_argument("--effort", choices=EFFORTS, required=True)
+    worker_model.set_defaults(func=cmd_worker_model)
 
     lp = sub.add_parser("lens-plan", help="Set Lens plan (auto from Has flags or explicit)")
     lp.add_argument("run_dir", type=pathlib.Path)
@@ -1840,6 +3037,8 @@ def build_parser() -> argparse.ArgumentParser:
     gr.add_argument("--result", choices=("success", "not-run"), required=True)
     gr.add_argument("--evidence", required=True, help="Commit ID, remote ref, PR URL, merge commit, or proof of non-execution")
     gr.add_argument("--source-commit", help="Full observed commit or PR source head SHA (required on success)")
+    gr.add_argument("--model-worker", help="Observed delivery worker with the matching model receipt")
+    gr.add_argument("--reconciled", help="Independent provider evidence when the worker receipt was lost")
     gr.add_argument("--repo-root", type=pathlib.Path)
     gr.add_argument("--route", action="store_true", help="Return the next action or completion")
     gr.set_defaults(func=cmd_gate_c_result)
@@ -1857,9 +3056,11 @@ def build_parser() -> argparse.ArgumentParser:
     bc.add_argument("run_dir", type=pathlib.Path)
     bc.set_defaults(func=cmd_backloop_clear)
 
-    fn = sub.add_parser("finish", help="Atomic post-subagent card update (stage, status, stale clear, merged sync, run log)")
+    fn = sub.add_parser("finish", aliases=["settle-and-route"], help="Atomic post-subagent card update (stage, status, stale clear, merged sync, run log)")
     fn.add_argument("run_dir", type=pathlib.Path)
     fn.add_argument("--stage", required=True)
+    fn.add_argument("--result", choices=("pass", "fail"), help="Writer Verify result for settle-and-route")
+    fn.add_argument("--revision", help="Tested worktree fingerprint for combined settlement")
     fn.add_argument("--next", default=None)
     fn.add_argument("--status", choices=("running", "paused", "stopped", "done"), default=None)
     fn.add_argument("--author-design", default=None)
@@ -1871,6 +3072,13 @@ def build_parser() -> argparse.ArgumentParser:
     fn.add_argument("--review-dispatch", help="ID returned by review-start")
     fn.add_argument("--writer-attempt", help="In-flight writer attempt ID")
     fn.add_argument("--writer-worker", help="Observed worker returning the writer attempt")
+    fn.add_argument("--dispatch-id", help="Matching ID for a nonparallel review/test worker")
+    fn.add_argument("--dispatch-worker", help="Observed worker returning that dispatch")
+    fn.add_argument("--model-attempt", help="Reserved design dispatch ID")
+    fn.add_argument("--model-worker", help="Observed worker ID for design and design review stages")
+    fn.add_argument("--failure-kind", choices=("regression", "environment", "pre-existing", "undetermined"))
+    fn.add_argument("--failure-id", help="Stable failing check or finding ID")
+    fn.add_argument("--failure-evidence", help="Observed outcome and evidence reference")
     fn.add_argument("--clear-design-stale", action="store_true")
     fn.add_argument("--clear-review-stale", action="store_true")
     fn.add_argument("--clear-test-stale", action="store_true")
@@ -1885,21 +3093,25 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+@command_scope()
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     if args.func is cmd_seed:
         args.run_dir.mkdir(parents=True, exist_ok=True)
-    if args.run_dir.is_dir() and args.func not in {cmd_prompt, cmd_revision}:
+    if args.run_dir.is_dir() and args.func not in {cmd_prompt, cmd_revision, _stats.report}:
         directory = os.open(args.run_dir, os.O_RDONLY)
         try:
             fcntl.flock(directory, fcntl.LOCK_EX)
             out = args.func(args)
+            monitor(args, out)
         finally:
             os.close(directory)
     else:
         out = args.func(args)
-    if args.compact:
+    if getattr(args, "dashboard", False):
+        print(_stats.dashboard(out))
+    elif args.compact:
         print(format_compact(out))
     else:
         print(json.dumps(out, separators=(",", ":")))

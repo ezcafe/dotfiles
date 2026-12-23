@@ -28,7 +28,10 @@ Primary router: `python3 -B {skill}/scripts/next-step.py .my-docs/workflow/v4/<s
 | 1 | `Status` ∈ {`done`, `stopped`} | **Stop** |
 | 2 | A Gate C action is recorded as in flight | `gate-c-reconcile`; inspect before any retry or new approval |
 | 2b | A writer attempt is recorded as in flight | `writer-reconcile`; inspect before replacing a writer |
+| 2e | Design author or independent design reviewer in flight | `dispatch-reconcile` or `review-reconcile` before changing the model plan |
 | 2a | **Paused-wait** (`paused` + pending async arm, completed partial Gate C, or `waiting — …`) | **Stop — stay paused** |
+| 2c | A review/test dispatch is in flight | `dispatch-reconcile`; recover the matching worker |
+| 2d | The requested planning milestone was reached | **Stop — requested milestone** until the user changes the stop |
 | 3 | `Status: paused` (not paused-wait) | *(fall-through)* |
 | 3a | Current Gate B token with a missing or changed reviewed revision | `gate-b-refresh` → start design backloop |
 | 4 | Mode `simple` + `design-stale` active | **Decision N** (upgrade to `full` first) |
@@ -109,7 +112,7 @@ Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
 |------|-------|--------------|
 | `ideation` | `my-dev-flow-v4-design` | Draft → `01-idea.md` |
 | `gate-a` | `my-dev-flow-v4-design` | `01` → `01a-gate-a.md` |
-| `skim` | `my-dev-flow-v4-design` | `01`+`01a` → `02-skim.md` |
+| `skim` | `my-dev-flow-v4-design` | `01`+`01a` → `02-skim.md` and, when bundled, `02-analysis.md` |
 | `analyze` | `my-dev-flow-v4-design` | `01`+`02-skim` → `02-analysis.md` |
 | `grill` | `my-dev-flow-v4-design` | `02-analysis` → `02b-grill.md` |
 | `design` | `my-dev-flow-v4-design` | `02`+`02b` → `03`+`04` |
@@ -124,6 +127,9 @@ Stage file pattern: `../<Skill>/stages/<Next>.md` (unless noted).
 | `gate-b` | `parent-inline` | Card+`03a*` → settle token |
 | `gate-b-refresh` | `parent-inline` | Stale settlement → start design backloop |
 | `writer-reconcile` | `parent-inline` | In-flight writer → recover its returned result or confirm it stopped |
+| `review-reconcile` | `parent-inline` | Recover or release a nonparallel design reviewer |
+| `dispatch-reconcile` | `parent-inline` | In-flight design author, review or test → record its matching return or reconcile the stopped session |
+| `model-plan` | `parent-inline` | Resolve the current phase’s author and reviewer before dispatch |
 | `build` | `my-dev-flow-v4-code` | `03`+`04` → code+`06` Smoke |
 | `finalize-lens-plan` | `parent-inline` | `Has` → `Lens plan` |
 | `smoke` | `my-dev-flow-v4-test` | `06` → `Smoke source: Smoke-Task` |

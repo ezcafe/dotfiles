@@ -5,6 +5,7 @@
 #
 # Usage:
 #   ./AI/skills/sync-to-cursor.sh           # sync all skills with SKILL.md
+#   ./AI/skills/sync-to-cursor.sh --v4      # sync just the seven standalone preview skills
 #   ./AI/skills/sync-to-cursor.sh --check   # diff my-dev-flow* SoT ↔ discovery; exit 1 on drift
 # Step 0 (my-dev-flow / my-dev-flow-v3): --check (or sync) before classify when that SoT exists;
 # drift is a hard stop (skills-path.md). Matches my-dev-flow and my-dev-flow-* via globs below.
@@ -14,11 +15,14 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${HOME}/.cursor/skills"
 CHECK_ONLY=0
+V4_ONLY=0
 
 if [[ "${1:-}" == "--check" ]]; then
   CHECK_ONLY=1
+elif [[ "${1:-}" == "--v4" ]]; then
+  V4_ONLY=1
 elif [[ -n "${1:-}" ]]; then
-  echo "usage: $0 [--check]" >&2
+  echo "usage: $0 [--check|--v4]" >&2
   exit 2
 fi
 
@@ -73,6 +77,12 @@ fi
 count=0
 for d in "$SRC"/*/; do
   name="$(basename "$d")"
+  if [[ "$V4_ONLY" -eq 1 ]]; then
+    case "$name" in
+      my-dev-flow-v4|my-dev-flow-v4-code|my-dev-flow-v4-design|my-dev-flow-v4-design-review|my-dev-flow-v4-merge|my-dev-flow-v4-review|my-dev-flow-v4-test) ;;
+      *) continue ;;
+    esac
+  fi
   [[ -f "${d}SKILL.md" ]] || continue
   rsync -a --delete \
     --exclude '.DS_Store' \

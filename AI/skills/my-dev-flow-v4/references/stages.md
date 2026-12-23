@@ -28,6 +28,7 @@ The local endpoint uses `finish-local` after current Verify, reviews and tests p
 
 | Request | Mode | Profile |
 |---------|------|---------|
+| One exact non-behavioral prose or comment edit | [micro](micro.md) via auto | Guarded simple with independent design review and Smoke |
 | Copy / docs-only / token tweak | `simple` | `skip-review` iff all 4 `Has`=`no`; else `lite` |
 | Bug fix / helper / tiny UI / small feature (no auth/schema) | `simple` | `lite` |
 | New API/DB/auth or multi-surface | `full` | `full` or `lite` |

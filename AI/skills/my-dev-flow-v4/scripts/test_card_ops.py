@@ -2,12 +2,14 @@
 
 import argparse
 import importlib.util
+import io
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def load_mod(name: str, filename: str):
@@ -47,6 +49,26 @@ class CardOpsTests(unittest.TestCase):
     def write_results(self, results):
         for name, result in results.items():
             (self.run_dir / name).write_text(f"**Result:** {result}\n", encoding="utf-8")
+
+    @staticmethod
+    def model_inventory():
+        return [
+            {"runtime": "native", "model": "gpt-6.2-sol", "family": "OpenAI",
+             "efforts": ["medium", "high"], "roles": ["design", "code", "design-review", "code-review", "merge"]},
+            {"runtime": "native", "model": "gemini-pro", "family": "Gemini",
+             "efforts": ["high", "xhigh"], "roles": ["design-review", "code-review"]},
+        ]
+
+    def preflight(self, run, *args, inventory=None):
+        with patch.object(card_ops.sys, "stdin", io.StringIO(json.dumps(
+            self.model_inventory() if inventory is None else inventory
+        ))):
+            return run("model-plan", "--inventory", "-", *args)["plan"]
+
+    def report_model(self, run, stage, attempt, worker, *, reviewer=False, effort="high"):
+        return run("worker-model", "--stage", stage, "--attempt", attempt, "--worker", worker,
+                   "--runtime", "native", "--model", "gemini-pro" if reviewer else "gpt-6.2-sol",
+                   "--family", "gemini" if reviewer else "gpt", "--effort", effort)
 
     def test_workflow_identity_blocks_foreign_cards_and_recognizes_legacy_v4(self):
         run = str(self.run_dir)
@@ -91,6 +113,392 @@ class CardOpsTests(unittest.TestCase):
         family("test-lite", "GPT")
         lines = card_ops.read_lines(self.run_dir / "00-run.md")
         self.assertEqual(card_ops.get_field(lines, "Author families"), "Design: GPT | Code: Gemini, Claude")
+
+    def bound_design(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/design"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "design", "--mode", "simple", "--has", "no,no,no,no",
+            "--bind-worktree", "--ideation-confirmed", "Fix rounding locally")
+        self.preflight(run, "--same-family-quote", "Allow local same family review",
+                       inventory=self.model_inventory()[:1])
+        return workflow, run
+
+    def test_prepare_balanced_consent_and_usage(self):
+        workflow, run = self.bound_design()
+        gpt = self.model_inventory()[0]
+        args = ["--policy", "balanced", "--same-family-quote", "Allow two different local models"]
+        with self.assertRaisesRegex(SystemExit, "independent"):
+            self.preflight(run, *args, inventory=[gpt])
+        with self.assertRaisesRegex(SystemExit, "same-family-quote"):
+            self.preflight(run, "--policy", "balanced", inventory=[gpt])
+        plan = self.preflight(run, *args, inventory=[gpt, {**gpt, "model": "gpt-z"}])
+        self.assertNotEqual(plan["design"]["model"], plan["design-review"]["model"])
+        with self.assertRaisesRegex(SystemExit, "evidence-ref"):
+            run("prepare", "--next", "design-phase", "--evidence-ref", "bad")
+        launch = run("prepare", "--next", "design-phase")
+        attempt = launch["assignment"]["attempt"]
+        with self.assertRaisesRegex(SystemExit, "unavailable"):
+            run("prepare", "--next", "design-phase")
+        run("dispatch", "--bind", attempt, "--worker", "planner")
+        self.report_model(run, "design-phase", attempt, "planner")
+        usage = ["usage", "--stage", "design-phase", "--attempt", attempt, "--input", "100"]
+        with self.assertRaisesRegex(SystemExit, "exceed"):
+            run(*usage, "--cached", "120")
+        for _ in range(2):
+            self.assertEqual(run(*usage, "--cached", "40")["uncached"], 60)
+        self.assertEqual(run("usage")["observations"], 1)
+        self.assertIsNone(run("usage")["output"])
+        self.assertNotIn("uncached", (workflow / "00-run.md").read_text())
+
+    def test_prepare_skim_bundle(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/skim"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "skim", "--mode", "full", "--has", "no,no,no,no",
+            "--bind-worktree", "--ideation-confirmed", "Analyze this new feature")
+        self.preflight(run)
+        gate = workflow / "01a-gate-a.md"
+        gate.write_text("**Result:** ok\n")
+        handoff = run("prepare", "--next", "skim")
+        self.assertEqual(handoff["bundle"], ["skim", "analyze"])
+        self.assertEqual(len(handoff["open"]), 2)
+        self.assertIn("02-analysis.md", handoff["assignment"]["writes"])
+        attempt = handoff["assignment"]["attempt"]
+        run("dispatch", "--bind", attempt, "--worker", "author")
+        self.report_model(run, "skim", attempt, "author")
+        finish = ["finish", "--stage", "skim", "--model-attempt", attempt,
+                  "--model-worker", "author", "--route"]
+        (workflow / "02-skim.md").write_text("**Result:** done\n")
+        with self.assertRaisesRegex(SystemExit, "both skim"):
+            run(*finish)
+        (workflow / "02-analysis.md").write_text("**Result:** done\n")
+        self.assertEqual(run(*finish)["route"]["next"], "grill")
+
+    def test_cumulative_budget_and_automatic_references(self):
+        run = lambda command, *args: self.run_cmd([command, str(self.run_dir), *args])
+        run("seed", "--slug", "budget", "--mode", "simple")
+        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n- T1 test\n" + "x" * 4200)
+        (self.run_dir / "06-test-log.md").write_text("x" * 4200)
+        out = run("prompt", "--next", "smoke")
+        self.assertEqual(set(out["large_evidence"]), {"04-tasks.md", "06-test-log.md"})
+        self.assertEqual(out["references"]["T1"], "04-tasks.md#T1")
+        self.assertEqual(out["initial_evidence_tokens"], 1000)
+
+    def test_design_resume_replay_and_delivery_during_review(self):
+        workflow, run = self.bound_design()
+        attempt = run("dispatch", "--stage", "design-phase")["dispatch"]["id"]
+        run("dispatch", "--bind", attempt, "--worker", "author")
+        self.report_model(run, "design-phase", attempt, "author")
+        with self.assertRaisesRegex(SystemExit, "immutable"):
+            self.report_model(run, "design-phase", attempt, "author", effort="medium")
+        (workflow / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        (workflow / "02b-grill.md").write_text("**Result:** frontier-empty\n")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "dispatch-reconcile")
+        finish = ["finish", "--stage", "design-phase", "--model-attempt", attempt,
+                  "--model-worker", "author", "--round-bump"]
+        run(*finish)
+        self.assertTrue(run(*finish)["replayed"])
+        self.assertEqual(card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Round"), "1")
+        review = run("review-start", "--stage", "design-verify-phase")["review_dispatch"]
+        self.report_model(run, "design-verify-phase", review, "reviewer")
+        run("request-delivery", "--delivery-actions", "pr", "--quote", "Open a pull request now")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "review-reconcile")
+        run("dispatch", "--retry", review, "--evidence", "reviewer stopped")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "model-plan")
+        self.preflight(run, "--strict")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-verify-phase")
+
+    def test_out_of_order_batch_rejected(self):
+        workflow, run = self.bound_design()
+        with self.assertRaisesRegex(SystemExit, "authorized"):
+            run("parallel", "--set", "api-contract-review,db-design-review",
+                "--review-inputs", run("review-inputs")["review_inputs"])
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-phase")
+
+    def test_concurrent_design_dispatch_and_late_return(self):
+        workflow, run = self.bound_design()
+        cmd = [sys.executable, "-B", str(pathlib.Path(__file__).with_name("card-ops.py")),
+               "dispatch", str(workflow), "--stage", "design-phase"]
+        workers = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for _ in range(2)]
+        results = [worker.communicate(timeout=30) for worker in workers]
+        self.assertEqual(sorted(w.returncode for w in workers), [0, 1], results)
+        old = run("dispatch")["dispatch"]["id"]
+        run("dispatch", "--bind", old, "--worker", "old")
+        self.report_model(run, "design-phase", old, "old")
+        (workflow / "03-design.md").write_text("**Result:** done\n")
+        run("dispatch", "--retry", old, "--evidence", "launcher reports stopped after partial write")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-phase")
+        new = run("dispatch", "--stage", "design-phase")["dispatch"]["id"]
+        self.assertNotEqual(old, new)
+        with self.assertRaisesRegex(SystemExit, "reserved attempt"):
+            run("finish", "--stage", "design-phase", "--model-attempt", old, "--model-worker", "old")
+        self.assertEqual(run("workers")["metrics"]["released"], 1)
+        handoff = run("prompt", "--next", "design-phase")
+        self.assertEqual(handoff["assignment"]["attempt"], new)
+        self.assertEqual(handoff["launch"]["effort"], "medium")
+
+    def test_author_inputs_and_repeated_release_guard(self):
+        workflow, run = self.bound_design()
+        launch = run("dispatch", "--stage", "design-phase", "--worker", "planner")["dispatch"]["id"]
+        self.report_model(run, "design-phase", launch, "planner")
+        (workflow / "01-idea.md").write_text("The user clarified the expected rounding mode.\n")
+        with self.assertRaisesRegex(SystemExit, "Design inputs changed"):
+            run("finish", "--stage", "design-phase", "--model-attempt", launch, "--model-worker", "planner")
+        run("dispatch", "--retry", launch, "--evidence", "planner exited on obsolete inputs")
+        replacement = run("dispatch", "--stage", "design-phase")["dispatch"]["id"]
+        run("dispatch", "--retry", replacement, "--evidence", "launcher unavailable before launch")
+        run("dispatch", "--stage", "design-phase")
+        with self.assertRaisesRegex(SystemExit, "retry-evidence"):
+            run("prompt", "--next", "design-phase")
+        out = run("prompt", "--next", "design-phase", "--retry-evidence", "launcher available again")
+        self.assertIn("04-tasks.md", out["assignment"]["writes"])
+
+    def test_bound_parallel_capacity_and_resume(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/waves"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "waves", "--mode", "full", "--has", "no,yes,yes,no",
+            "--bind-worktree", "--ideation-confirmed", "Plan an API and a migration")
+        self.assertEqual(self.preflight(run)["code"]["effort"], "high")
+        for name, result in [("01a-gate-a", "ok"), ("02-skim", "done"), ("02-analysis", "done"),
+                             ("02b-grill", "frontier-empty")]:
+            (workflow / f"{name}.md").write_text(f"**Result:** {result}\n")
+        launch = run("dispatch", "--stage", "design", "--worker", "designer")["dispatch"]["id"]
+        self.report_model(run, "design", launch, "designer")
+        (workflow / "03-design.md").write_text("**Result:** done\n")
+        run("finish", "--stage", "design", "--model-attempt", launch, "--model-worker", "designer")
+        stages = next_step.evaluate(workflow)["parallel_stages"]
+        inputs = run("review-inputs")["review_inputs"]
+        batch = run("parallel", "--set", ",".join(stages), "--review-inputs", inputs, "--capacity", "1")
+        self.assertEqual(batch["launchable"], [stages[0]])
+        with self.assertRaisesRegex(SystemExit, "capacity"):
+            run("prompt", "--next", stages[1])
+        for stage in stages:
+            self.assertEqual(run("workers")["launchable"], [stage])
+            worker = "worker-" + stage
+            self.assertEqual(run("prompt", "--next", stage)["assignment"]["attempt"], batch["parallel_attempt"])
+            run("parallel", "--worker", f"{stage}={worker}")
+            self.report_model(run, stage, batch["parallel_attempt"], worker, reviewer=True)
+            (workflow / card_ops.ISOLATED_DESIGN_REVIEWS[stage]).write_text("**Result:** clean\n")
+            run("finish", "--stage", stage, "--parallel-done", stage,
+                "--parallel-worker", f"{stage}={worker}", "--review-inputs", inputs)
+        self.assertEqual(run("workers")["active"], {})
+        self.assertEqual(run("workers")["metrics"]["settled"], 3)
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-review")
+
+    def test_same_family_preflight_requires_consent_and_independent_delivery_evidence(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/model-policy"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "model-policy", "--mode", "simple", "--has", "no,no,no,no", "--bind-worktree",
+            "--ideation-confirmed", "Fix rounding locally")
+        gpt = self.model_inventory()[0]
+        single_family = [gpt, {**gpt, "model": "gpt-6.3-astra", "family": "GPT-6"}]
+        with self.assertRaisesRegex(SystemExit, "No launchable independent design/design-review pair"):
+            self.preflight(run, inventory=single_family)
+        self.assertEqual(next_step.evaluate(workflow)["next"], "model-plan")
+        plan = self.preflight(run, "--same-family-quote", "Use a fresh GPT reviewer for this local change",
+                              inventory=single_family)
+        self.assertTrue(plan["design-review"]["same_family"])
+        self.assertTrue(plan["code-review"]["same_family"])
+        launch = run("dispatch", "--stage", "design-phase", "--worker", "design-author")["dispatch"]["id"]
+        self.report_model(run, "design-phase", launch, "design-author")
+        (workflow / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        (workflow / "02b-grill.md").write_text("**Result:** frontier-empty\n")
+        (workflow / "04-tasks.md").write_text("## Planned tests\nNone\n")
+        run("finish", "--stage", "design-phase", "--model-attempt", launch, "--model-worker", "design-author")
+        review = run("review-start", "--stage", "design-verify-phase")
+        with self.assertRaisesRegex(SystemExit, "fresh worker separate from the author"):
+            self.report_model(run, "design-verify-phase", review["review_dispatch"], "design-author")
+        review = run("review-start", "--stage", "design-verify-phase", "--reconciled", "The invalid reviewer stopped")
+        self.report_model(run, "design-verify-phase", review["review_dispatch"], "fresh-reviewer")
+        verdict = workflow / "03a-design-review-log.md"
+        verdict.write_text("**Result:** clean\n")
+        run("finish", "--stage", "design-verify-phase", "--review-dispatch", review["review_dispatch"],
+            "--review-inputs", review["review_inputs"], "--model-worker", "fresh-reviewer")
+        run("request-delivery", "--delivery-actions", "pr", "--quote", "Open a pull request now")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "model-plan")
+        with self.assertRaisesRegex(SystemExit, "eligible simple local run"):
+            self.preflight(run, "--same-family-quote", "Use the same family for delivery", inventory=single_family)
+        self.preflight(run, "--strict")
+        self.assertEqual(card_ops.read_first_result(verdict), "pending")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "design-verify-phase")
+
+    def test_planning_milestones_survive_resume_and_prevent_build_reservation(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        subprocess.run([
+            "git", "-C", str(self.run_dir), "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--quiet", "-m", "fixture baseline",
+        ], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/plan"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "plan", "--mode", "simple", "--has", "no,no,no,no", "--bind-worktree",
+            "--stop-after", "plan", "--ideation-confirmed", "Plan the change and stop after the plan")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "model-plan")
+        plan = self.preflight(run)
+        self.assertEqual(set(plan), {"design", "design-review"})
+        self.assertEqual(plan["design-review"]["effort"], "high")
+        launch = run("dispatch", "--stage", "design-phase", "--worker", "planner")["dispatch"]["id"]
+        self.report_model(run, "design-phase", launch, "planner")
+        (workflow / "03-design.md").write_text("**Result:** done\n**Confidence:** high\n")
+        (workflow / "02b-grill.md").write_text("**Result:** frontier-empty\n")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "dispatch-reconcile")
+        (workflow / "04-tasks.md").write_text("## Planned tests\n- T1 checks the outcome\n")
+        self.assertEqual(run("finish", "--stage", "design-phase", "--model-attempt", launch,
+                             "--model-worker", "planner", "--route")["route"]["milestone"], "plan")
+        self.assertEqual(next_step.evaluate(workflow)["phase"], "paused-wait")
+        run("milestone", "--after", "design-review", "--quote", "Continue through design review")
+        prepared = run("prepare", "--next", "design-verify-phase")
+        review = prepared["snapshot"]
+        self.assertEqual(prepared["assignment"]["attempt"], review["review_dispatch"])
+        self.report_model(run, "design-verify-phase", review["review_dispatch"], "design-reviewer", reviewer=True, effort="xhigh")
+        (workflow / "03a-design-review-log.md").write_text("**Result:** clean\n")
+        (workflow / "04a-tdd-test-review.md").write_text("**Result:** clean\n")
+        run("finish", "--stage", "design-verify-phase", "--review-dispatch", review["review_dispatch"],
+            "--review-inputs", review["review_inputs"], "--model-worker", "design-reviewer")
+        self.assertEqual(next_step.evaluate(workflow)["milestone"], "design-review")
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            run("scope", "--stage", "build", "--owned", "source", "--git-baseline")
+        run("milestone", "--after", "gate-b", "--quote", "Settle Gate B and then stop")
+        run("gate-b", "--tier", "auto")
+        self.assertEqual(next_step.evaluate(workflow)["milestone"], "gate-b")
+        original = (workflow / "04-tasks.md").read_text()
+        (workflow / "04-tasks.md").write_text("changed during pause\n")
+        self.assertEqual(next_step.evaluate(workflow)["milestone"], "gate-b")
+        (workflow / "04-tasks.md").write_text(original)
+        run("milestone", "--after", "none", "--quote", "Start Build now")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "model-plan")
+        self.assertEqual(self.preflight(run)["code"]["effort"], "medium")
+        self.assertEqual(next_step.evaluate(workflow)["next"], "build")
+        attempt = run("prepare", "--next", "build", "--owned", "source,other",
+                      "--specialist-slots", "2")["assignment"]["attempt"]
+        run("writer", "--worker", f"{attempt}=builder")
+        (self.run_dir / "source").write_text("verified source\n")
+        verified = run("revision")["revision"]
+        verify = ["verify", "--writer-attempt", attempt, "--scope-compare", "dispatch",
+                  "--result", "pass", "--revision", verified]
+        with self.assertRaisesRegex(SystemExit, "effective worker-model metadata"):
+            run(*verify)
+        self.report_model(run, "build", attempt, "builder")
+        child = lambda *args: run("specialist", "--writer-attempt", attempt, *args)["child"]
+        first = child("--reserve", "S1", "--owned", "source")["id"]
+        with self.assertRaisesRegex(SystemExit, "disjoint"):
+            child("--reserve", "S2", "--owned", "source")
+        with self.assertRaisesRegex(SystemExit, "scope"):
+            child("--reserve", "S2", "--owned", "../outside")
+        second = child("--reserve", "S2", "--owned", "other")["id"]
+        with self.assertRaisesRegex(SystemExit, "slots"):
+            child("--reserve", "S3", "--owned", "other")
+        child("--bind", first, "--worker", "child-1", "--model", "gpt-6.2-sol",
+              "--family", "gpt", "--runtime", "native", "--effort", "high")
+        self.assertEqual(len(run("workers")["active"]), 3)
+        with self.assertRaisesRegex(SystemExit, "specialists"):
+            run(*verify)
+        with self.assertRaisesRegex(SystemExit, "specialists"):
+            run("writer", "--retry", attempt, "--evidence", "lead stopped")
+        child("--complete", first, "--worker", "child-1", "--evidence", "S1 red and green in Build log")
+        child("--stopped", second, "--evidence", "S2 never launched, lead finished the slice")
+        with self.assertRaisesRegex(SystemExit, "pending specialist"):
+            child("--complete", second, "--worker", "late", "--evidence", "stale")
+        self.assertEqual(len(run("workers")["active"]), 1)
+        combined = ["settle-and-route", "--stage", "build", "--writer-attempt", attempt,
+                    "--writer-worker", "builder", "--result", "pass", "--revision", verified]
+        before = (workflow / "00-run.md").read_bytes()
+        with self.assertRaisesRegex(SystemExit, "differs"):
+            run(*combined[:-1], "worktree:stale")
+        self.assertEqual((workflow / "00-run.md").read_bytes(), before)
+        self.assertIn("route", run(*combined))
+        self.assertEqual(run("writer")["attempt"], {})
+
+    def test_same_test_failure_pauses_after_successful_verify_repairs(self):
+        root = str(self.run_dir)
+        stage = "test-lite"
+        revision = "worktree:fixture-repair"
+        self.run_cmd(["seed", root, "--slug", "repair", "--mode", "simple", "--has", "no,no,no,no"])
+        verify = ["verify", root, "--result", "pass", "--revision", revision]
+        self.run_cmd(verify)
+        self.write_clean_review(self.run_dir)
+        for cycle in range(3):
+            self.write_results({"06-test-log.md": "fail"})
+            route = self.run_cmd(["finish", root, "--stage", stage, "--route", "--failure-kind", "regression",
+                                  "--failure-id", "T1", "--failure-evidence", "invoice total differs by one cent"])["route"]
+            if cycle < 2:
+                self.assertEqual(route["next"], "fix-tests")
+                self.run_cmd(verify)
+                self.assertEqual(self.run_cmd(["finish", root, "--stage", "fix-tests", "--route"])["route"]["next"], stage)
+        self.assertEqual(route["phase"], "paused-wait")
+        self.assertEqual(next_step.evaluate(self.run_dir)["blocked_by"], ["repair limit reached"])
+        retry = ["retry-failure", root, "--stage", stage, "--id", "T1", "--evidence", "Inspected unchanged fixture"]
+        with self.assertRaisesRegex(SystemExit, "--quote"):
+            self.run_cmd(retry)
+        self.run_cmd([*retry, "--quote", "Run another repair cycle"])
+        self.write_results({"06-test-log.md": "fail"})
+        route = self.run_cmd(["finish", root, "--stage", stage, "--route", "--failure-kind", "environment",
+                              "--failure-id", "T1", "--failure-evidence", "Fixture service did not start"])["route"]
+        self.assertEqual(route["phase"], "paused-wait")
+        recovered = self.run_cmd(["retry-failure", root, "--stage", stage, "--id", "T1",
+                                  "--evidence", "Fixture health check passed"])
+        self.assertEqual(recovered["route"]["next"], stage)
+
+    def test_bound_evidence_dispatch_recovers_and_rejects_late_and_changed_inputs(self):
+        subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
+        workflow = self.run_dir / ".my-docs/workflow/v4/evidence"
+        run = lambda command, *args: self.run_cmd([command, str(workflow), *args])
+        run("seed", "--slug", "evidence", "--mode", "simple", "--has", "no,no,no,no", "--bind-worktree")
+        self.preflight(run)
+        card = workflow / "00-run.md"
+        lines = card_ops.update_author_families(card_ops.read_lines(card), "gpt", "gpt")
+        card_ops.write_lines(card, lines)
+        code = self.run_dir / "source"
+        code.write_text("verified code")
+        revision = run("revision")["revision"]
+        run("verify", "--result", "pass", "--revision", revision)
+        self.write_clean_review(workflow)
+        route = next_step.evaluate(workflow)
+        self.assertEqual(route["skill"], "my-dev-flow-v4-test")
+        self.assertTrue(route["requires_dispatch"])
+        with self.assertRaisesRegex(SystemExit, "Reserve"):
+            run("prompt", "--next", "test-lite")
+        run("prepare", "--next", "test-lite")
+        first = run("dispatch")["dispatch"]
+        handoff = run("prompt", "--next", "test-lite")["snapshot"]
+        self.assertEqual(handoff["dispatch_id"], first["id"])
+        self.assertNotIn("dispatch_worker", handoff)
+        self.assertEqual(next_step.evaluate(workflow)["next"], "dispatch-reconcile")
+        with self.assertRaisesRegex(SystemExit, "in-flight dispatch"):
+            run("finish", "--stage", "test-lite", "--dispatch-id", first["id"])
+        run("dispatch", "--bind", first["id"], "--worker", "worker-1")
+        self.assertEqual(run("prompt", "--next", "test-lite")["snapshot"]["dispatch_worker"], "worker-1")
+        with self.assertRaisesRegex(SystemExit, "different worker"):
+            run("dispatch", "--bind", first["id"], "--worker", "another-worker")
+        with self.assertRaisesRegex(SystemExit, "differs from the preflight selection"):
+            self.report_model(run, "test-lite", first["id"], "worker-1")
+        with self.assertRaisesRegex(SystemExit, "fresh worker attempt"):
+            self.report_model(run, "test-lite", first["id"], "worker-1", reviewer=True)
+        plan = workflow / "04-tasks.md"
+        plan.write_text("changed test plan\n")
+        with self.assertRaisesRegex(SystemExit, "inputs changed"):
+            run("finish", "--stage", "test-lite", "--dispatch-id", first["id"], "--dispatch-worker", "worker-1")
+        run("dispatch", "--retry", first["id"], "--evidence", "Worker 1 stopped")
+        second = run("dispatch", "--stage", "test-lite", "--worker", "worker-2")["dispatch"]
+        with self.assertRaisesRegex(SystemExit, "in-flight dispatch"):
+            run("finish", "--stage", "test-lite", "--dispatch-id", first["id"], "--dispatch-worker", "worker-1")
+        updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
+        (workflow / "06-test-log.md").write_text(
+            f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
+        )
+        finish = ["finish", "--stage", "test-lite", "--dispatch-id", second["id"], "--dispatch-worker", "worker-2", "--route"]
+        with self.assertRaisesRegex(SystemExit, "effective worker-model metadata"):
+            run(*finish)
+        self.report_model(run, "test-lite", second["id"], "worker-2", reviewer=True, effort="xhigh")
+        self.assertEqual(run(*finish)["route"]["next"], "finish-local")
+        self.assertTrue(run(*finish)["replayed"])
+        with patch.object(card_ops, "binding_error", return_value="Use the original v4 skill root and revision to resume"):
+            with self.assertRaisesRegex(SystemExit, "original v4 skill root"):
+                run("finish-local")
+        run("finish-local")
 
     def write_clean_review(self, run_dir):
         revision = card_ops.get_field(card_ops.read_lines(run_dir / "00-run.md"), "Last verify revision")
@@ -168,10 +576,17 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(next_step.evaluate(workflow)["next"], "gate-c")
         self.assertEqual(card_ops.get_field(card_ops.read_lines(card), "Gate C approved"), "none")
 
+    def seed_api_db_reviews(self, workflow):
+        self.run_cmd(["seed", str(workflow), "--slug", workflow.name, "--mode", "full",
+                      "--has", "no,yes,yes,no", "--ideation-confirmed", "Plan endpoint and migration"])
+        for name, result in [("01a-gate-a", "ok"), ("02-skim", "done"), ("02-analysis", "done"),
+                             ("02b-grill", "frontier-empty"), ("03-design", "done")]:
+            (workflow / f"{name}.md").write_text(f"**Result:** {result}\n")
+
     def test_parallel_resume_retries_only_interrupted_stage(self):
         subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
         workflow = self.run_dir / ".my-docs/workflow/parallel"
-        self.run_cmd(["seed", str(workflow), "--slug", "parallel", "--mode", "full"])
+        self.seed_api_db_reviews(workflow)
         stages = "api-contract-review,db-design-review"
         inputs = self.run_cmd(["review-inputs", str(workflow)])["review_inputs"]
         self.run_cmd(["parallel", str(workflow), "--set", stages, "--review-inputs", inputs])
@@ -225,13 +640,18 @@ class CardOpsTests(unittest.TestCase):
         subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
         workflow = self.run_dir / ".my-docs/workflow/lenses"
         run = str(workflow)
-        self.run_cmd(["seed", run, "--slug", "lenses", "--mode", "full"])
+        self.run_cmd(["seed", run, "--slug", "lenses", "--mode", "full", "--profile", "lite", "--has", "no,yes,yes,no"])
         revision = self.run_cmd(["revision", run])["revision"]
         self.run_cmd(["verify", run, "--result", "pass", "--revision", revision])
-        self.run_cmd(["parallel", run, "--set", "lens-api,lens-db"])
+        self.write_clean_review(workflow)
+        self.run_cmd(["lens-plan", run, "--auto"])
+        batch = self.run_cmd(["parallel", run, "--set", "lens-api,lens-db", "--capacity", "1"])
+        self.assertEqual(batch["launchable"], ["lens-api"])
         self.run_cmd(["parallel", run, "--worker", "lens-api=worker-api"])
         with self.assertRaisesRegex(SystemExit, "distinct worker ID"):
             self.run_cmd(["parallel", run, "--worker", "lens-db=worker-api"])
+        with self.assertRaisesRegex(SystemExit, "capacity"):
+            self.run_cmd(["parallel", run, "--worker", "lens-db=worker-db"])
         command = ["finish", run, "--stage", "lens-api", "--parallel-done"]
         with self.assertRaisesRegex(SystemExit, "completed pending stage"):
             self.run_cmd([*command, "lens-api,lens-db"])
@@ -242,8 +662,12 @@ class CardOpsTests(unittest.TestCase):
         lens.write_text("**Result:** clean\n**Reviewed revision:** worktree:previous\n")
         with self.assertRaisesRegex(SystemExit, "dispatch revision"):
             self.run_cmd(receipt)
+        lens.write_text(f"**Result:** pending\n**Reviewed revision:** {revision}\n")
+        with self.assertRaisesRegex(SystemExit, "verdict"):
+            self.run_cmd(receipt)
         lens.write_text(f"**Result:** clean\n**Reviewed revision:** {revision}\n")
         self.run_cmd(receipt)
+        self.assertEqual(self.run_cmd(["workers", run])["launchable"], ["lens-db"])
         with self.assertRaisesRegex(SystemExit, "distinct worker ID"):
             self.run_cmd(["parallel", run, "--worker", "lens-db=worker-api"])
         self.run_cmd(["parallel", run, "--worker", "lens-db=worker-db"])
@@ -550,15 +974,22 @@ class CardOpsTests(unittest.TestCase):
         updated = card_ops.get_field(card_ops.read_lines(workflow / "00-run.md"), "Last verify-pass at")
         log = workflow / "06-test-log.md"
         summary = f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
-        table = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision |\n"
-                 "| --- | --- | --- | --- | --- | --- | --- | --- |\n")
-        row = lambda case, outcome, tested: f"| {case} | yes | pytest | seen | {outcome} | invoice | fixture | {tested} |\n"
+        table = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision | Ref | Plan |\n"
+                 "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+        inputs = run("check-inputs", "--environment", "fixture")["checks"]
+        def row(case, outcome, tested, environment="fixture", evidence="suite run 1"):
+            return f"| {case} | yes | pytest | seen | {outcome} | invoice | {environment} | {tested} | {evidence} | {inputs[case]} |\n"
+
         log.write_text(summary + table + row("T1", "PASS: receipt", revision) + row("S1", "PASS: old run", "worktree:old"))
         self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["RC1", "S1", "X1"])
         with self.assertRaisesRegex(SystemExit, "Acceptance evidence unpaid"):
             run("finish-local")
         passing = log.read_text() + "".join(row(case, "PASS: current run", revision) for case in ("S1", "X1", "RC1"))
         log.write_text(passing + row("T1", "BLOCKED: fixture missing", revision))
+        self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["T1"])
+        log.write_text(passing + row("T1", "PASS: ok", revision, environment="", evidence=""))
+        self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["T1"])
+        log.write_text(passing + row("T1", "PASS: observed old environment", revision, environment="different fixture"))
         self.assertEqual(next_step.evaluate(workflow)["blocked_by"], ["T1"])
         log.write_text(passing)
         run("finish-local")
@@ -747,7 +1178,7 @@ class CardOpsTests(unittest.TestCase):
             prompt,
         )
         self.assertIn("Evidence (relative to Run): 03a-db-design-review.md, 03-design.md", prompt)
-        self.assertIn("Index before reading large inputs (03-design.md):", prompt)
+        self.assertIn("Index only for missing coverage (03-design.md):", prompt)
         self.assertNotIn("Implementation detail", prompt)
 
     def test_rejected_tdd_plan_requires_repair_then_independent_review(self):
@@ -1388,7 +1819,7 @@ class CardOpsTests(unittest.TestCase):
     def test_finish_api_db_validates_both_receipts_in_one_snapshot(self):
         subprocess.run(["git", "init", "--quiet", str(self.run_dir)], check=True)
         workflow = self.run_dir / ".my-docs" / "workflow" / "batch"
-        self.run_cmd(["seed", str(workflow), "--slug", "batch", "--mode", "full"])
+        self.seed_api_db_reviews(workflow)
         card = workflow / "00-run.md"
         source = self.run_dir / "source.txt"
         source.write_text("original\n")
@@ -1413,7 +1844,11 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(card_ops.get_field(lines, "Pending parallel"), "none")
         for name in verdicts:
             self.assertTrue(card_ops.get_field(lines, f"Reviewed {pathlib.Path(name).stem}").startswith(inputs))
+        for name in verdicts:
+            (workflow / name).write_text("**Result:** pending\n")
         start_batch()
+        for name in verdicts:
+            (workflow / name).write_text("**Result:** clean\n")
         source.write_text("changed\n")
         self.run_cmd(command)
         self.assertTrue(all(card_ops.read_first_result(workflow / name) == "pending" for name in verdicts))
@@ -1422,16 +1857,19 @@ class CardOpsTests(unittest.TestCase):
         self.run_cmd(["seed", str(self.run_dir), "--slug", "pr-only", "--mode", "simple",
                       "--profile", "lite", "--has", "no,no,no,no", "--endpoint", "delivery",
                       "--delivery-actions", "pr", "--quote", "Open the pull request and stop."])
+        self.preflight(lambda command, *args: self.run_cmd([command, str(self.run_dir), *args]))
         revision = "worktree:fixture-pr-only"
         self.run_cmd(["verify", str(self.run_dir), "--result", "pass", "--revision", revision])
         updated = card_ops.get_field(card_ops.read_lines(self.run_dir / "00-run.md"), "Last verify-pass at")
         self.write_clean_review(self.run_dir)
         log = self.run_dir / "06-test-log.md"
         summary = f"**Result:** success\n**Test path last run:** lite\n**Updated:** {updated}\n**Verified revision:** {revision}\n"
-        receipt = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision |\n"
-                   "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-                   f"| T1 | yes | pytest | seen | PASS: expected invoice output | invoice | fixture | {revision} |\n")
-        (self.run_dir / "04-tasks.md").write_text("## Planned tests\n- T1 verifies invoices\n")
+        plan = self.run_dir / "04-tasks.md"
+        plan.write_text("## Planned tests\n- T1 verifies invoices\n")
+        digest = self.run_cmd(["check-inputs", str(self.run_dir), "--environment", "fixture"])["checks"]["T1"]
+        receipt = ("## Acceptance evidence\n| Case | Required | Procedure | Red | Outcome | Inputs | Environment | Revision | Ref | Plan |\n"
+                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+                   f"| T1 | yes | pytest | seen | PASS: expected invoice output | invoice | fixture | {revision} | suite run 1 | {digest} |\n")
         log.write_text(summary + receipt)
         target = {"repo": "example/project", "head": "feature/pr-only", "base": "main", "draft": False}
         common = ["gate-c", str(self.run_dir), "--actions", "pr", "--revision", revision, "--finish-at", "pr"]
@@ -1444,15 +1882,32 @@ class CardOpsTests(unittest.TestCase):
         self.run_cmd([*command, *reply])
         start = ["gate-c-start", str(self.run_dir), "--action", "pr", "--revision", revision,
                  "--target", json.dumps(target), "--source-commit", FIXTURE_COMMIT]
+        plan.write_text("## Planned tests\n- T1 verifies changed expectations\n")
+        with self.assertRaisesRegex(SystemExit, "Acceptance evidence unpaid"):
+            self.run_cmd(start)
+        plan.write_text("## Planned tests\n- T1 verifies invoices\n")
         log.write_text(summary)
         with self.assertRaisesRegex(SystemExit, "Acceptance evidence unpaid"):
             self.run_cmd(start)
         log.write_text(summary + receipt)
         attempt = self.run_cmd(start)["attempt"]
-        result = self.run_cmd(["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
-                               "--result", "success", "--evidence", "PR #8", "--route",
-                               "--source-commit", FIXTURE_COMMIT])
+        transport = Mock()
+        transport.create_pr.return_value = "PR #8"
+        transport.create_pr(target, FIXTURE_COMMIT)  # Side effect succeeds, but the worker reply is lost.
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c-reconcile")
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.run_cmd(start)
+        transport.find_pr.return_value = "PR #8"
+        recovered = transport.find_pr(target, FIXTURE_COMMIT)
+        receipt_command = ["gate-c-result", str(self.run_dir), "--action", "pr", "--attempt", attempt,
+                               "--result", "success", "--evidence", recovered, "--route",
+                               "--source-commit", FIXTURE_COMMIT]
+        with self.assertRaisesRegex(SystemExit, "effective worker-model metadata"):
+            self.run_cmd(receipt_command)
+        self.assertEqual(next_step.evaluate(self.run_dir)["next"], "gate-c-reconcile")
+        result = self.run_cmd([*receipt_command, "--reconciled", "Provider confirms exact head and PR #8"])
         self.assertEqual(result["route"]["next"], "Stop")
+        transport.create_pr.assert_called_once_with(target, FIXTURE_COMMIT)
         self.assertEqual(next_step.evaluate(self.run_dir)["reason"], "Status is 'done'")
         with self.assertRaisesRegex(SystemExit, "not ready"):
             self.run_cmd(start)

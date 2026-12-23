@@ -14,10 +14,10 @@
 
 ## Acceptance evidence
 
-| Case from 04 | Required | Command or procedure | Red → Green & boundary check | Outcome and evidence | Paths, contract or fixture exercised | Tested state and environment | Tested revision |
-|--------------|----------|----------------------|------------------------------|----------------------|--------------------------------------|------------------------------|-----------------|
+| Case from 04 | Required | Command or procedure | Red → Green & boundary check | Outcome and evidence | Paths, contract or fixture exercised | Tested state and environment | Tested revision | Evidence reference | Planned inputs |
+|--------------|----------|----------------------|------------------------------|----------------------|--------------------------------------|------------------------------|-----------------|--------------------|----------------|
 
-Start the outcome cell with `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`, followed by the observed evidence or its reference. Write the exact verified revision in the last cell. Preserve prior rows on rerun.
+Start the outcome cell with `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`, followed by the observed result. Record the exact verified revision, the executed environment, and a reference to a captured result or a named section containing the observation. Use the ID's fingerprint from `card-ops.py check-inputs <run_dir> --environment "<executed environment>"` in Planned inputs. Use the same exact environment label in the receipt. Preserve prior rows on rerun.
 
 For shared checks, keep one row per execution. On rerun, append a new row under the same check ID with its own evidence reference and capture time. Record the exercised inputs and the tested state for that execution so a reviewer can check freshness after later runs.
 

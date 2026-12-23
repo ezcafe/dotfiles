@@ -9,7 +9,7 @@ When Build/review proves design contracts or IA wrong, run `python3 -B {skill}/s
 
 1. Grill open → `grill` first.
 2. Design update unpaid (`design-backloop` without `design-update — settle-gen:<N>` in `## Run log`, or any `03a*`=`needs update`) → `design-update`.
-3. On `design-update` complete, run `card-ops.py design-update-done .my-docs/workflow/v4/<slug> --delta "<finding IDs, sections, dependencies and test IDs>"`. It records the delta for review handoffs and resets general design review and `04a` to `pending`. It preserves a clean isolated API/DB verdict only if its dispatch fingerprint, run scope, repo worktree, and result artifact still match. A changed input or missing receipt requires a fresh review.
+3. After settling the `design-update` worker with `finish`, run `card-ops.py design-update-done .my-docs/workflow/v4/<slug> --delta "<finding IDs, sections, dependencies and test IDs>"`. It records the delta for review handoffs and resets general design review and `04a` to `pending`. It preserves a clean isolated API/DB verdict only if its dispatch fingerprint, run scope, repo worktree, and result artifact still match. A changed input or missing receipt requires a fresh review.
 4. Re-verify: `full` follows the required API/DB and general design review route, including the eligible bundled route. Use `design-verify-phase` in `simple`.
 5. Re-settle Gate B (`Gate B settled after backloop: yes`), then when Design clean + `04a ok`, clear `design-backloop`, set field `N/A`, and route to `build` same turn ([gate-b.md](gate-b.md)).
 

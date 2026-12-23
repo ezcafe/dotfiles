@@ -10,7 +10,7 @@ metadata:
 
 # my-dev-flow-v4-test
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); continue unpaid stages in this skill until Hard stop (`fix-tests` belongs to `my-dev-flow-v4-code`); never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle (`fix-tests` belongs to `my-dev-flow-v4-code`); never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
 
 Trace planned checks to existing tests or application entry points using source search or the prepared graph from the handoff. Confirm applicability in source and execute the checks required by the stage.
 

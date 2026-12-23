@@ -14,7 +14,7 @@ One lead owns Build and Verify. Use [optional UI, backend and DB specialists](re
 
 Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md).
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); continue unpaid stages in this skill until Hard stop; never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle; never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
 
 ## Iron law & diff discipline
 

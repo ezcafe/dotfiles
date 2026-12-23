@@ -22,6 +22,8 @@ Ask one blocking decision per prompt. Lead with the choice that can change the m
 ### Parent-only fields on `00-run.md`
 
 - `Workflow`, `Status`, `Last stage`, `Next`, `Round`, `Pending parallel`, `Pre-dispatch baseline`, `Owned files`, `Author families`
+- `Run binding`, `Stop after`, `Reached milestone`, `Evidence dispatch`, `Last evidence receipt`, `Acceptance schema`, `Repair counts`, `Open failures`
+- `Design dispatch`, `Design retry`, `Last design receipt`, `Worker metrics`, `Parallel capacity`, `Model policy`, `Review policy`, `Model plan`, `Worker models`, `Same family approval`, `Same family evidence`, `Parallel attempt`
 - `Gate B settle gen`, `Gate B approved`, `Gate B approved revision`, `Build armed`, `Gate B settled after backloop`, `Backloop auto evidence`, `gate-b auto — gen:<N>`
 - `Delivery intent`, `Gate C approved`, `Gate C revision`, `Gate C execution`, `Has UI / API / DB / auth/PII/schema`, `Review profile` drops
 - `Last Verify`, `Last verify-pass at`, `Last verify settle-gen`, `Last verify revision`, `Verify attempts`

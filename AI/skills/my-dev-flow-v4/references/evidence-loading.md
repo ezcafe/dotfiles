@@ -1,6 +1,6 @@
 # Workflow evidence
 
-Use the generated handoff and the assigned stage. Read targeted card fields for missing prerequisites. Read the Run log tail only for a resume, audit, or missing decision reference. For large artifacts, start with the live heading index:
+Use the generated handoff and the assigned stage. Read targeted card fields for missing prerequisites. Read the Run log tail only for a resume, audit, or missing decision reference. Use generated start ranges first. Validate paths from `repo-map.txt` against current sources. Expand large artifacts with the live heading index as needed.
 
 ```sh
 python3 -B <skill-root>/my-dev-flow-v4/scripts/evidence-index.py <run-dir>/03-design.md

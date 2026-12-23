@@ -1,45 +1,41 @@
 # Model selection
 
-Discover the launchable inventory once at run start or resume. Reuse it and the planned author–reviewer pairing during the active run. Refresh after a launch rejection, runtime or allowlist change, or new model override. Resolve each launch against the current role and recorded author families.
-
-## Roles and tiers
-
-| Tier | Effort | Role | Family rule |
-|------|--------|------|-------------|
-| Strong | `high` | Orchestrator | Any eligible strong model |
-| Strong | `high` | Design & Design Review | Different LLM families (e.g., GPT vs Gemini) |
-| Medium | `medium` | Code | Different LLM family from Review & Test |
-| Medium | `medium` | Review & Test | Different family from Code (Review & Test may share) |
-| Light | `low` | Merge | Eligible light model with Git tools |
-
-Applies to bundled stages, retries, API/DB reviews, smoke, and fixes. Check metadata to resolve aliases within one LLM family. Enforce exact effort (`low` = Merge only; reject `xhigh`/`max`); use a verified fixed preset if the launcher lacks an effort parameter, or report blocked.
-
-## Orchestrator startup
-
-Select Strong/`high` when supported; if session model is fixed, report actual model and any tier/effort mismatch in the [startup line](#startup-line). Solo entry: announce active session model vs role tier/effort.
-
-## Resolve and launch
-
-1. At discovery, read the active spawn tool schema, subagent allowlist, and agent definitions (allowlists/overrides beat chat picker). Confirm required read/edit/test tools for the planned roles.
-2. Plan independent author/reviewer pairs before authoring. After verifying the launch metadata and before releasing the assignment, run `card-ops.py worker-family <run_dir> --stage <id> --family <family>`. Author stages append to the applicable family list in `00-run.md`. Design reviewers exclude every recorded Design author family. Code review, lenses, Smoke, and Test exclude every recorded Code author family. Run the check again before accepting a result if the runtime reports a substitution. If an older run lacks a recorded author family, recover it from its launch evidence or surface Decision N.
-3. Filter by tier, family, and tools; apply most specific user override (`stage` → `tier` → `run`) or surface conflict via Decision N.
-4. On launch rejection/quota error: refresh availability and retry same-tier candidate preserving family independence (never count unconfirmed substitutions as independent); if none exist, Decision N / hard-stop.
-
-## Runtime bindings
-
-| Runtime | Discovery & launch |
-|---------|--------------------|
-| **Cursor** | `Task` + allowlist (`available_subagent_models` / `generalPurpose` / `fast` or custom subagent) |
-| **Antigravity** | `invoke_subagent` against active catalog (`SubagentConfig.model` for SDK) |
-| **Codex** | `list_agent_models` → `spawn_agent` (custom agent `model` takes precedence) |
-| **Claude Code** | `Agent` (or `Task`) with allowed alias or custom agent ID (`/tasks`) |
-| **Other** | Active runtime's isolated subagent tool and existing permissions |
-
-The active launcher owns its model catalog, role definitions, and effective launch metadata. Treat configured selectors as candidates until the runtime confirms the model and effort. Normalize aliases to their actual family before recording or checking it.
-
 ## Startup line
 
-Parent reports the orchestrator at run start and the planned author–reviewer pairings once when selected. Report later changes when they affect a pairing or launch. Keep the per-launch audit in `00-run.md`.
-`<role or stage> | Model: <model ID or selector> | Effort: <high, medium, or low> | Reason: <tier, family pairing/fallback, selection reason>`
+Report `<stage> | Model: <resolved ID or runtime default> | Effort: <actual or inherited> | Reason: <selection>` at startup. Report planned pairs and material changes. Use low effort for routine parent routing when selectable and high for difficult decisions. Keep fixed sessions.
 
-For unconfirmed IDs use `<selector> (resolved by runtime)` or `<runtime default | inherited session model | session model> (ID unavailable)`; update user if launch metadata reveals an ID or substitution.
+## Preflight
+
+Discover launchable models through the active client at startup or resume. Use resolved IDs, verified families, supported efforts and only assignments with the necessary tools and permissions. Refresh on launch failure, quota or scope changes. On `model-plan`, run `card-ops.py --compact model-plan <run_dir> --inventory <file|->` with an array like this.
+
+```json
+[
+  {"runtime":"native","model":"gpt-example","family":"gpt","tier":"standard","priority":10,"efforts":["low","medium","high"],"roles":["design","code","merge"]},
+  {"runtime":"native","model":"gemini-example","family":"gemini","tier":"advanced","efforts":["medium","high"],"roles":["design-review","code-review"]}
+]
+```
+
+The inventory's `roles` are local capability labels. Map fast models for bounded work to `economy`, everyday coding models to `standard` (default), and complex reasoning models to `advanced`. Prefer lower numeric priority within equivalent matches (default 100). Use [local rankings and optional prices](efficiency.md#model-preferences) for recurring choices. Never infer family independence from variant names.
+
+Micro uses its own history automatically, including Smoke for the test role. For simple and full use `model-plan --history` with the inventory to break otherwise equal rankings. The helper considers the latest 20 sibling runs, excluding the current run. For the same mode, role's default stage and model, it requires at least three closed runs with observed settlements. A completed run without a release or failed writer Verify for that model and stage counts as success. The score is (successes + 1) / (runs + 2), with 0.5 for insufficient history. Capability, effort, priority, configured price and family constraints still take precedence. Omit the flag for deterministic inventory-only ranking.
+
+Planning stops require only a design pair. Other runs may defer unavailable code pairs until Build. Delivery requires a merge model at Gate C. Use `model-plan <run_dir> --reuse-inventory` when the launcher inventory is confirmed unchanged. Refresh with `--inventory` after a launcher or quota change. Reconcile active attempts first.
+
+## Review policy
+
+Strict cross-family review is the default. If that fails, only simple local lite or skip-review work with known negative API, DB and auth boundaries, no recorded risks and no low confidence qualifies for explicit consent. Supply `--same-family-quote "<verbatim consent>"` with one of these policies.
+
+- `--policy balanced` requires a different resolved reviewer model from all contributing authors.
+- `--policy economy` allows the same model in a fresh session. A legacy quote alone uses this policy.
+
+Report fallback use. Preserve verification, tests and reviewer isolation. Use `--strict` with inventory to revoke consent. Renew fallback evidence when switching to strict review or delivery.
+
+## Reasoning effort
+
+[Stage defaults](../config/model-policy.json) guide selection within the preflighted family. Risky work and repeated relevant failures escalate. Use the handoff's launch settings. A supported fixed or inherited effort can differ. Verify actual settings before accepting the result.
+
+## Record the effective launch
+
+Run `worker-model <run_dir> --stage <stage> --attempt <attempt> --worker <id> --runtime <client> --model <resolved-id> --family <family> --effort <actual>` as soon as observed, before accepting results. Reconcile rejected substitutions and reserve a new attempt. Preserve all contributing author families. For older cards using `worker-family`, recover authors before opting in.
+
+Pass [usage deltas](efficiency.md#usage-and-comparison) at settlement when available.

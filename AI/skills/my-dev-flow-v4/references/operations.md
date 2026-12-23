@@ -1,0 +1,36 @@
+# Parent operations
+
+### Classify and seed
+
+1. Output the orchestrator [startup line](models.md#startup-line) and discover the active launcher's model inventory.
+2. Infer `Mode`, `Review profile` ([stages.md](stages.md)), and `Has UI / API / DB / auth/PII/schema` (`yes` | `no` | `unknown`).
+3. Create `.my-docs/workflow/v4/<slug>/` and seed `00-run.md` and a short tracked-path index via `card-ops.py seed --bind-worktree` to bind the original worktree and skill revision. Default to local completion. For a Git delivery request, seed with `--endpoint delivery` and the [recorded actions, targets, and quote](gate-c.md#delivery-intent).
+4. Pass `--ideation-confirmed "<excerpt ≥12 chars>"` when goal, scope, and acceptance criteria are unambiguous.
+5. Use `lite` for simple behavior changes. Reserve `skip-review` for eligible trivial work or explicit requests, with all four `Has=no`. Upgrade `skip-review` to `lite` if a non-auth `Has` flips to yes.
+6. Set `--stop-after plan|design-review|gate-b` for a requested planning stop. Use `plan` after the design and task plan, `design-review` after required independent planning reviews, and `gate-b` to settle Gate B and then stop. A bare “stop before Build” uses `design-review` unless the user names a different milestone. On a new instruction, use `card-ops.py milestone <run_dir> --after <milestone|none> --quote "<user instruction>"` before routing.
+
+### Mid-run Upgrade
+
+Run `card-ops.py upgrade .my-docs/workflow/v4/<slug> [--profile lite|full]` (manual: [routing.md](routing.md#manual-mid-run-upgrade-if-card-opspy-upgrade-unavailable)). Block `build`, design reviews, and `design-update` until Mode-full `design` writes `03-design.md` `Result: done`.
+
+### Resume and abort
+
+Resume with the card's own workflow version and original directory. Earlier v4 cards with `Run endpoint` remain resumable in place. Use `card-ops.py --compact brief <run_dir>` on resume or after long exchanges. Reuse its route. Read card fields or recent log entries only as needed. Use `card-ops.py workers <run_dir>` to inspect active attempts and available batch slots. Reconcile [interrupted parallel work](spawn-contract.md#parallel-recovery) when pending items survive a restart. Stop on `done`, `stopped`, or **paused-wait** unless a new user instruction changes the endpoint. Record new Git delivery scope with [`request-delivery`](gate-c.md#delivery-intent) and re-route. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](inline-build-recovery.md).
+
+## Turn loop
+
+1. For `writer-reconcile`, recover the [recorded writer](spawn-contract.md#single-writer-recovery) before starting or replacing a worker.
+2. For `dispatch-reconcile` or `review-reconcile`, recover the [recorded attempt](spawn-contract.md#worker-lifecycle). For a new assignment use `prepare` once. If already reserved use `prompt`.
+
+## References and assets
+
+- [Local preferences, context reuse, compact checks and usage](efficiency.md)
+
+- **Routing & contracts:** [routing.md](routing.md) · [spawn-contract.md](spawn-contract.md) · [models.md](models.md) · [stages.md](stages.md) · [hitl.md](hitl.md) · [gate-b.md](gate-b.md) · [gate-c.md](gate-c.md) · [verify.md](verify.md) · [verify-details.md](verify-details.md) · [inline-build-recovery.md](inline-build-recovery.md) · [lenses.md](lenses.md) · [design-backloop.md](design-backloop.md) · [brainstorm.md](brainstorm.md) · [grill.md](grill.md) · [results.md](results.md)
+- **Human guides & templates:** [examples/INDEX.md](examples/INDEX.md) · [references.md](references.md) · [assets/INDEX.md](../assets/INDEX.md)
+
+## Revision migration
+
+Only migrate a run when moving to a supported skill update. Run `ops migrate <run_dir>` first. It checks compatibility and returns the proposed route without changing the card. Inspect the previous and current hashes. For an intended upgrade, run `ops migrate <run_dir> --apply --from-revision <previous>` and reuse the validated route. The response includes a private backup of the exact previous card. The only changes are the skill revision and one log entry.
+
+4.2 supports the reviewed 4.0 and 4.1 source revisions listed in [the migration helper](../scripts/_migration.py) with acceptance schema 2, the same skill root, run directory and worktree, and running or paused status. Other revisions remain pinned. Reconcile active workers and approved or in-progress delivery on the original version. Never edit the binding manually, move a run, or treat migration as approval. For recovery, restore the matching previous skills and use the backup only after accounting for any later actions.

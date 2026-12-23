@@ -15,7 +15,7 @@ Stamp each verdict with the [reviewed revision](../my-dev-flow-v4/references/ver
 
 Five-axis review (correctness, readability, architecture, security, performance), structural ambition (delete unnecessary complexity), and behavior-preserving cleanup.
 
-**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references, continue unpaid stages until Hard stop, and leave parent-only card fields to the parent. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. The router can bundle `code-review-phase` and `test-lite` for `simple` + `lite` with `auth=no`, no planned lens and no stale review or tests. The same independent verifier checks diff size and completes review before entering Test. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references, stop after the assigned stage or explicit bundle, and leave parent-only card fields to the parent. When `review-stale` is active and review finishes clean, return `candidate clear review-stale`. The router can bundle `code-review-phase` and `test-lite` for `simple` + `lite` with `auth=no`, no planned lens and no stale review or tests. The same independent verifier checks diff size and completes review before entering Test. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
 
 ## Gate checks (`adversarial`, `quality`, `code-review-phase`)
 

@@ -1,5 +1,7 @@
 """Read required check IDs and their most recent acceptance receipts."""
 
+import hashlib
+import json
 import pathlib
 import re
 from collections.abc import Iterator
@@ -30,8 +32,8 @@ def section_rows(path: pathlib.Path, section: str) -> Iterator[tuple[int, list[s
                 yield number, [bullet[1]]
 
 
-def required_checks(path: pathlib.Path) -> set[str]:
-    checks = set()
+def check_inputs(path: pathlib.Path) -> dict[str, str]:
+    checks: dict[str, list[list[str]]] = {}
     for section in ("Planned tests", "Vertical slices", "Cross-slice checks", "Release and operational checks"):
         for number, cells in section_rows(path, section):
             identifier = cells[0].strip("*`")
@@ -50,12 +52,25 @@ def required_checks(path: pathlib.Path) -> set[str]:
             if len(cells) == 1:
                 bullet_id = re.match(r"^([\w.-]*\d[\w.-]*)(?:[:\s]|$)", identifier)
                 identifier = bullet_id[1] if bullet_id else ""
-            checks.add(identifier if re.fullmatch(r"[\w.-]+", identifier) else f"unnamed check at 04-tasks.md line {number}")
-    return checks
+            if not re.fullmatch(r"[\w.-]+", identifier):
+                identifier = f"unnamed check at 04-tasks.md line {number}"
+            checks.setdefault(identifier, []).append([section, *cells])
+    return {
+        identifier: hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+        for identifier, rows in checks.items()
+    }
 
 
-def unpaid_checks(run_dir: pathlib.Path, revision: str) -> list[str]:
-    checks = required_checks(run_dir / "04-tasks.md")
+def execution_inputs(plan_digest: str, environment: str) -> str:
+    return hashlib.sha256(json.dumps([plan_digest, environment]).encode()).hexdigest()
+
+
+def observed(value: str) -> bool:
+    return value.casefold() not in {"", "-", "n/a", "none", "pending", "unknown"}
+
+
+def unpaid_checks(run_dir: pathlib.Path, revision: str, *, strict: bool = False) -> list[str]:
+    checks = check_inputs(run_dir / "04-tasks.md")
     if not checks:
         return []
     receipts = {}
@@ -72,7 +87,11 @@ def unpaid_checks(run_dir: pathlib.Path, revision: str) -> list[str]:
                 tested = revision
         receipts[cells[0]] = (
             revision not in {"", "none"} and tested == revision
-            and cells[2] not in {"", "-", "N/A"}
+            and observed(cells[2])
             and bool(re.fullmatch(r"PASS(?:\s*[:—–-]\s*|\s+)\S.*", cells[4]))
+            and (not strict or (
+                len(cells) == 10 and all(observed(cells[index]) for index in (5, 6, 8))
+                and cells[9] == execution_inputs(checks[cells[0]], cells[6])
+            ))
         )
     return sorted(check for check in checks if not receipts.get(check))

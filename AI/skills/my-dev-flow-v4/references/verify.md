@@ -2,6 +2,8 @@
 
 For multi-slice checkpoints, plan corrections, cross-slice checks, release evidence, and failure investigations, load [verify-details.md](verify-details.md) only when needed.
 
+For noisy test output use the [compact check wrapper](efficiency.md#context-and-logs) and retain the evidence path.
+
 ## Verify gate
 
 `build`, `fix-review`, `fix-tests` must end `Result: verify-pass` (max 3 attempts; Decision N on 3rd `verify-fail`). Run `python3 -B {skill}/scripts/card-ops.py verify <run_dir> --result pass --revision <tested-revision>` (or `--result fail`):
@@ -20,7 +22,9 @@ For code review and lenses, confirm the worktree fingerprint before and after re
 - Preserve failure criteria on failed checks; changes to exercised paths, contracts, or fixtures invalidate affected checks.
 - `FAIL`, `BLOCKED`, `NOT RUN`, or stale required checks block success.
 
-Before local completion or Gate C, the router matches the planned test, slice, cross-slice, and pre-delivery check IDs to the latest acceptance rows. Each required row needs a command or procedure, `PASS` with evidence, and the current verified revision. The route lists unpaid IDs for a focused rerun. Smoke waivers apply to the Smoke stage and do not fill a missing named acceptance receipt.
+Writer and test handoffs and `check-inputs <run_dir> --environment "<environment>"` automatically use current Git status, owned paths and recent scoped failures on bound runs. Repeat `--changed <repo-path>` to supply an explicit path set. Respect slice prerequisites before applying this order. The advisory order prioritizes previously failing IDs and checks mapped to affected slices. All required IDs remain in the result. Recheck recurring IDs against current source and use `brief` to look up verified fixes for open failures. Never waive a check based on history.
+
+Before local completion or Gate C, the router matches the planned test, slice, cross-slice, and pre-delivery check IDs to the latest acceptance rows. Each required row needs a command or procedure, `PASS` with evidence, and the current verified revision. On cards with `Acceptance schema: 2`, include the exercised inputs, concrete test environment, evidence reference, and check digest from `card-ops.py check-inputs <run_dir> --environment "<executed environment>"`. Compare the digest for the intended environment before reusing a receipt. Editing a planned expectation makes its old receipts unpaid. Existing cards without the schema marker can use their original receipt layout. The route lists unpaid IDs for a focused rerun. Smoke waivers apply to the Smoke stage and do not fill a missing named acceptance receipt.
 
 For planned UI checks, inspect the rendered screen and carry out the planned browser procedure after Build. For new screens and material changes, the independent test stage compares the screenshots against the chosen direction in `03-design.md` and walks through the primary action. In `06-test-log.md`, use the planned check ID and record the route or state, viewport, observation, and screenshot paths when captured. If a preview, browser, or screenshot inspection is unavailable, report the affected check as `BLOCKED` or `NOT RUN` with the reason.
 

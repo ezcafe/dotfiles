@@ -11,7 +11,7 @@ metadata:
 
 # my-dev-flow-v4-design-review
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); `api|db` launches 2 parallel subagents same turn. Never write parent-only `00-run.md` fields or Gate B consent. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry) + [results.md](../my-dev-flow-v4/references/results.md).
+**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); the parent schedules `api|db` as distinct sessions within launcher capacity. Never write parent-only `00-run.md` fields or Gate B consent. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry) + [results.md](../my-dev-flow-v4/references/results.md).
 
 ## Shared prerequisites (`FIRST`)
 
