@@ -1,6 +1,6 @@
 # Ordinary dispatch
 
-Use the active client's isolated launcher. Disable history inheritance where supported (Codex `fork_turns: "none"`). Use a fresh session per assignment, including after a human decision. Keep a merge session only for an approved sequence.
+Use the active client's isolated launcher. Disable history inheritance where supported. Use a fresh session per assignment, including after a human decision. Keep a merge session only for an approved sequence.
 
 1. Follow the current route. For parallel batches use [batch dispatch](spawn-contract.md#boundary). For delivery use [Gate C](gate-c.md). For other preflighted workers run `card-ops.py --compact prepare <run_dir> --next <stage>` once. Writers require `--owned "<paths from 04-tasks.md>"`. Add `--evidence-ref ID=file#section` for decisions or findings and `--context-graph "<provider, location, scope, freshness>"` only when applicable.
 2. Label the worker with slug, stage and attempt. Pass the generated handoff, relevant user intent, acceptance criteria and outstanding decisions. Keep evidence scoped. Reviewers independently verify sources. On a fresh full run, the router may bundle Gate A → Skim → Analyze. Stop immediately on Gate A escalation, write no downstream artifacts and pause for the parent. Otherwise require Gate A ok and both artifacts done. Settle under the first assigned stage. For bundled lite tests, proceed only on clean review and settle as `test-lite` when complete.

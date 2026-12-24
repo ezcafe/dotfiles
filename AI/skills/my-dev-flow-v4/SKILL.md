@@ -12,7 +12,7 @@ metadata:
 
 # my-dev-flow-v4
 
-Use Git, Python 3 with POSIX locking and one isolated worker launcher throughout. Prefer the checkout's complete set of seven v4 skills. Keep the original worktree, run directory and skill revision. Below, `ops` means `python3 -B {skill}/scripts/card-ops.py --compact`.
+Use Git, Python 3 with POSIX locking and the active IDE’s isolated worker launcher throughout. Prefer the checkout's complete set of seven v4 skills. Keep the original worktree, run directory and skill revision. Below, `ops` means `python3 -B {skill}/scripts/card-ops.py --compact`.
 
 ## Triggers
 

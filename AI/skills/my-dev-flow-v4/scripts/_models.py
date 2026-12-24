@@ -8,7 +8,7 @@ from _card_lib import (
     parse_has, run_endpoint, skill_for, split_tokens_preserve_case,
 )
 
-ROLES = ("design", "design-review", "code", "code-review", "merge")
+CAPABILITIES = ("design", "design-review", "code", "code-review", "merge")
 FAMILY_ALIASES = {
     "openai": "gpt", "o-series": "gpt",
     "google": "gemini", "google-deepmind": "gemini",
@@ -20,7 +20,7 @@ RISK_NOTES = (
 )
 
 
-def model_role(stage: str) -> str | None:
+def plan_key(stage: str) -> str | None:
     if stage == "merge":
         return "merge"
     if stage in WRITER_STAGES or stage == "specialist":
@@ -47,8 +47,8 @@ def model_family(value: str) -> str:
     return FAMILY_ALIASES.get(label, label)
 
 
-def author_families(fields: dict[str, str], role: str) -> set[str]:
-    match = re.search(rf"(?:^|\|)\s*{role}:\s*([^|]+)", fields.get("author families", ""), re.I)
+def author_families(fields: dict[str, str], capability: str) -> set[str]:
+    match = re.search(rf"(?:^|\|)\s*{capability}:\s*([^|]+)", fields.get("author families", ""), re.I)
     return {model_family(item) for item in split_tokens_preserve_case(match[1] if match else "")
             if item.strip().casefold() not in {"unknown", "none"}}
 
@@ -76,10 +76,11 @@ def inventory_rows(value: object) -> list[dict]:
             for key in ("runtime", "model", "family")
         ):
             raise ValueError("Each model needs a runtime, resolved model ID and canonical family")
-        roles, efforts = entry.get("roles"), entry.get("efforts")
-        if (not isinstance(roles, list) or not roles or any(role not in ROLES for role in roles)
+        capabilities, efforts = entry.get("capabilities"), entry.get("efforts")
+        if (not isinstance(capabilities, list) or not capabilities
+                or any(item not in CAPABILITIES for item in capabilities)
                 or not isinstance(efforts, list) or not efforts or any(effort not in EFFORTS for effort in efforts)):
-            raise ValueError("Each model needs eligible roles and supported efforts")
+            raise ValueError("Provide capabilities and supported efforts for each model with --inventory")
         family = model_family(entry["family"])
         validate_family(entry["model"], family)
         key = entry["runtime"], entry["model"]
@@ -92,7 +93,7 @@ def inventory_rows(value: object) -> list[dict]:
         rates = defaults.get("usd_per_million")
         if tier not in TIERS or type(priority) is not int or priority < 0:
             raise ValueError("Use an economy, standard or advanced tier and nonnegative integer priority")
-        rows.append(dict(runtime=key[0], model=key[1], family=family, roles=roles,
+        rows.append(dict(runtime=key[0], model=key[1], family=family, capabilities=capabilities,
                          efforts=sorted(set(efforts), key=EFFORTS.index), tier=tier, priority=priority, rates=rates))
     return rows
 
@@ -143,7 +144,7 @@ def stage_target(stage, fields):
 
 
 def selection_for(stage, fields):
-    base = card_json_object(fields, "model plan")[model_role(stage)]
+    base = card_json_object(fields, "model plan")[plan_key(stage)]
     tier, _ = stage_target(stage, fields)
     variant = base.get("variants", {}).get(tier)
     return {**base, "rates": None, **variant} if variant else base
@@ -152,7 +153,7 @@ def selection_for(stage, fields):
 def launch_config(stage, fields):
     selected = selection_for(stage, fields)
     _, preferred = stage_target(stage, fields)
-    return {"role": model_role(stage), "runtime": selected["runtime"], "model": selected["model"],
+    return {"runtime": selected["runtime"], "model": selected["model"],
             "effort": preferred_effort(selected["efforts"], preferred)}
 
 
@@ -166,53 +167,53 @@ def rank(row, tier, effort, priced=False):
 
 def prior_models(fields, author):
     return {item["model"] for item in card_json_object(fields, "worker models").values()
-            if model_role(item["stage"]) == author}
+            if plan_key(item["stage"]) == author}
 
 
 def planning_stage(stage):
     return bool(stage) and (stage in {"gate-b", "gate-b-refresh", "api|db"} or
-                            model_role(stage) in {"design", "design-review"})
+                            plan_key(stage) in {"design", "design-review"})
 
 
 def select_plan(inventory, fields, *, allow_fallback, policy="economy", stage=None, history=None):
     simple = fields.get("mode") == "simple"
-    defaults = dict(zip(ROLES, ("design-phase" if simple else "design",
+    defaults = dict(zip(CAPABILITIES, ("design-phase" if simple else "design",
                                 "design-verify-phase" if simple else "design-review",
                                 "build", "code-review-phase", "merge")))
 
     if fields.get("micro plan"):
         defaults["code-review"] = "smoke"
 
-    def score(row, role, target, priced):
+    def score(row, capability, target, priced):
         order = rank(row, *target, priced)
         # Preserve capability, effort, operator priority and configured price.
-        past = (history or {}).get((defaults[role], row["model"]), .5)
+        past = (history or {}).get((defaults[capability], row["model"]), .5)
         return (*order[:-2], -past, *order[-2:])
 
-    def candidates(role):
-        target = stage_target(defaults[role], fields)
-        pool = [r for r in inventory if role in r["roles"]]
+    def candidates(capability):
+        target = stage_target(defaults[capability], fields)
+        pool = [r for r in inventory if capability in r["capabilities"]]
         priced = all(r.get("rates") for r in pool)
-        return sorted(pool, key=lambda r: score(r, role, target, priced))
+        return sorted(pool, key=lambda r: score(r, capability, target, priced))
 
-    def choice(row, role, exclude=None):
+    def choice(row, capability, exclude=None):
         def describe(r):
             result = {key: r[key] for key in ("runtime", "model", "family", "efforts", "tier")}
             if r.get("rates"):
                 result["rates"] = r["rates"]
             return result
         result = describe(row)
-        result["effort"] = preferred_effort(row["efforts"], stage_target(defaults[role], fields)[1])
-        if role != "merge":
-            pool = [r for r in candidates(role) if r["family"] == row["family"]
+        result["effort"] = preferred_effort(row["efforts"], stage_target(defaults[capability], fields)[1])
+        if capability != "merge":
+            pool = [r for r in candidates(capability) if r["family"] == row["family"]
                     and r["model"] not in (exclude or set())]
             priced = all(r.get("rates") for r in pool)
             for tier, effort in zip(TIERS, ("low", "medium", "high")):
-                if role == "code" and tier == "economy" and not any(
+                if capability == "code" and tier == "economy" and not any(
                     POLICY["stages"].get(stage, POLICY["default"])[0] == tier for stage in WRITER_STAGES
                 ):
                     continue
-                best = min(pool, key=lambda r: score(r, role, (tier, effort), priced))
+                best = min(pool, key=lambda r: score(r, capability, (tier, effort), priced))
                 if best != row:
                     result.setdefault("variants", {})[tier] = describe(best)
         return result

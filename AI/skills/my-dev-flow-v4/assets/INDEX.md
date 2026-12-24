@@ -2,7 +2,7 @@
 
 Step 0 seeds **only** [00-run.md](00-run.md) into `.my-docs/workflow/v4/<slug>/`. Create other files only when the owning stage writes (never pre-seed `pending` stubs).
 
-| File | Role | Owner |
+| File | Purpose | Owner |
 |------|------|-------|
 | [00-run.md](00-run.md) | Card, consent, settle gen, stale flags, scope baseline | Step 0 |
 | [01-idea.md](01-idea.md) | Framing | `ideation` |

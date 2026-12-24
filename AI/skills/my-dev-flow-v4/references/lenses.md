@@ -12,7 +12,7 @@ Subagents return `proposed Has: …` (+ `Has flip detected`). Parent updates `00
 
 ## `tiny-contract-tweak`
 
-Requires all 3: (1) ≤1 field/column/validator/docs-only contract note, (2) no new auth/PII/cross-service boundary, (3) blast radius ≤1 package. When all 3 objectively hold, parent (or solo runner) stamps `Notes: tiny-contract-tweak — <reason>` + `Provenance: tiny-contract-tweak` (`evidence: <scope summary>`) without asking (subagents return `candidate tiny-contract-tweak` only). Marks `03a-api`/`03a-db` `skipped` (no empty files), avoids forced `api`/`db` lenses, and keeps `simple` Gate B `auto` when `auth=no`.
+Requires all 3: (1) ≤1 field/column/validator/docs-only contract note, (2) no new auth/PII/cross-service boundary, (3) blast radius ≤1 package. When all 3 objectively hold, parent (or solo agent) stamps `Notes: tiny-contract-tweak — <reason>` + `Provenance: tiny-contract-tweak` (`evidence: <scope summary>`) without asking (subagents return `candidate tiny-contract-tweak` only). Marks `03a-api`/`03a-db` `skipped` (no empty files), avoids forced `api`/`db` lenses, and keeps `simple` Gate B `auto` when `auth=no`.
 
 ## Has flip (`no` or `unknown` → `yes`)
 

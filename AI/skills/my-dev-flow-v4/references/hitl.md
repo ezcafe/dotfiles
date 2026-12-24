@@ -17,7 +17,7 @@ Ask one blocking decision per prompt. Lead with the choice that can change the m
 ## Ownership (Orchestrated vs Solo)
 
 - **Orchestrated subagent:** never asks user directly. Record unresolved decisions in the artifact, return the single next prompt in `Blocked / questions for user`, and hard-stop with `hitl:<kind>` ([spawn-contract.md](spawn-contract.md)). Returns `candidate …` / `proposed Has` only.
-- **Solo runner:** acts as stage + orchestrator; asks user directly and stamps `00-run.md` only **after** user reply or verification.
+- **Solo agent:** acts as stage + orchestrator; asks user directly and stamps `00-run.md` only **after** user reply or verification.
 
 ### Parent-only fields on `00-run.md`
 

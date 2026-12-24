@@ -33,7 +33,7 @@ import _memory
 from _workers import active_workers, pending_children, require_joined, save_attempts, wave
 from _models import (
     EFFORTS, author_families as recorded_author_families, fallback_eligible, inventory_rows, launch_config,
-    model_family as canonical_family, model_plan_error, model_role, select_plan, selection_for, stage_target, validate_family,
+    model_family as canonical_family, model_plan_error, plan_key, select_plan, selection_for, stage_target, validate_family,
 )
 from _card_lib import (
     ALL_LENS_IDS,
@@ -1418,7 +1418,7 @@ def cmd_prompt(args: argparse.Namespace) -> dict:
         item = next(w for w in active_workers(fields).values() if w["stage"] == stage)
         if item["status"] == "rejected":
             raise SystemExit("Reconcile the rejected worker before launching again")
-        if model_role(stage) != "design":
+        if plan_key(stage) != "design":
             fields["confidence"] = out["snapshot"].get("confidence", "")
         out["launch"] = launch_config(stage, fields)
         scope = "assigned workflow artifacts only"
@@ -2217,7 +2217,7 @@ def cmd_model_plan(args: argparse.Namespace) -> dict:
         raise SystemExit("Reconcile in-flight attempts before changing the model plan")
     if fields.get("same family evidence") == "yes" and (
         policy != fields.get("review policy", "economy") or not any(
-            plan.get(role, {}).get("same_family") for role in ("design-review", "code-review")
+            plan.get(capability, {}).get("same_family") for capability in ("design-review", "code-review")
         )
     ):
         # Clear old verdicts before enabling a stricter plan. The original
@@ -2232,7 +2232,7 @@ def cmd_model_plan(args: argparse.Namespace) -> dict:
         lines = update_stale_flags(lines, add=["review-stale", "test-stale"])
     if not args.reuse_inventory:
         # Never cache arbitrary launcher metadata, credentials or environment details.
-        allowed = {"model", "family", "runtime", "roles", "efforts", "tier", "priority"}
+        allowed = {"model", "family", "runtime", "capabilities", "efforts", "tier", "priority"}
         cleaned = [{k: v for k, v in row.items() if k in allowed} for row in supplied]
         write_text_atomic(cache, json.dumps(cleaned, separators=(",", ":")))
     lines = set_field(lines, "Model policy", "required")
@@ -2254,22 +2254,22 @@ def current_model_assignment(fields: dict[str, str], stage: str) -> tuple[str | 
 
 
 def validate_worker_model(run_dir: pathlib.Path, fields: dict[str, str], stage: str, worker: dict) -> None:
-    role = model_role(stage)
-    if role not in {"design", "code"} and (blocker := model_plan_error(run_dir, fields, stage)):
+    capability = plan_key(stage)
+    if capability not in {"design", "code"} and (blocker := model_plan_error(run_dir, fields, stage)):
         raise ValueError(blocker)
-    if not card_json_object(fields, "model plan").get(role):
+    if not card_json_object(fields, "model plan").get(capability):
         raise ValueError(f"No selected model for {stage}")
-    if role != "design":
+    if capability != "design":
         fields = {**fields, "confidence": design_confidence(run_dir, fields.get("confidence", ""))}
     selection = selection_for(stage, fields)
     if any(worker[key] != selection[key] for key in ("runtime", "model", "family")):
         raise ValueError(f"Observed {worker['runtime']}/{worker['model']} differs from the preflight selection")
-    if role in {"design-review", "code-review"}:
-        author_role = role.removesuffix("-review")
-        authors = recorded_author_families(fields, author_role)
+    if capability in {"design-review", "code-review"}:
+        author_key = capability.removesuffix("-review")
+        authors = recorded_author_families(fields, author_key)
         if not authors:
             raise ValueError("Recover observed author families before accepting this reviewer")
-        if any(item["worker"] == worker["worker"] and model_role(item["stage"]) == author_role
+        if any(item["worker"] == worker["worker"] and plan_key(item["stage"]) == author_key
                for item in card_json_object(fields, "worker models").values()):
             raise ValueError("Review requires a fresh worker separate from the author")
         if worker["family"] in authors and not (
@@ -2286,8 +2286,8 @@ def cmd_worker_model(args: argparse.Namespace) -> dict:
     if fields.get("model policy") != "required":
         raise SystemExit("Preflight the model plan before recording worker metadata")
     stage = args.stage
-    role = model_role(stage)
-    if not role or not is_valid_stage(stage):
+    capability = plan_key(stage)
+    if not capability or not is_valid_stage(stage):
         raise SystemExit(f"Unknown worker stage {stage}")
     attempt = require_single_line(args.attempt, "--attempt")
     worker_id = require_single_line(args.worker, "--worker")
@@ -2306,7 +2306,7 @@ def cmd_worker_model(args: argparse.Namespace) -> dict:
                 break
         else:
             raise SystemExit("Use the dedicated parallel, specialist or delivery binding command")
-    elif (role == "design" or stage in WRITER_STAGES or is_evidence_stage(stage) or stage in parse_csv_tokens(fields.get("pending parallel"))) and not assigned:
+    elif (capability == "design" or stage in WRITER_STAGES or is_evidence_stage(stage) or stage in parse_csv_tokens(fields.get("pending parallel"))) and not assigned:
         raise SystemExit("Bind the observed worker to the dispatch before recording its model")
     family = canonical_family(model_family(args.family, "--family"))
     model = require_single_line(args.model, "--model")
@@ -2337,14 +2337,14 @@ def cmd_worker_model(args: argparse.Namespace) -> dict:
     except ValueError as exc:
         audits[key] = {**metadata, "rejected": str(exc)}
         lines = set_field(lines, "Worker models", json.dumps(audits))
-        if role in {"design", "code"}:
+        if capability in {"design", "code"}:
             # A model substitution may have already contributed edits.
-            lines = update_author_families(lines, family if role == "design" else None, family if role == "code" else None)
+            lines = update_author_families(lines, family if capability == "design" else None, family if capability == "code" else None)
         write_lines(card, append_run_log(lines, f"Worker model rejected · {key} · {json.dumps(metadata)}"))
         raise SystemExit(f"Worker model rejected: {exc}") from exc
-    if role in {"design", "code"}:
-        lines = update_author_families(lines, family if role == "design" else None, family if role == "code" else None)
-    selection = card_json_object(fields, "model plan")[role]
+    if capability in {"design", "code"}:
+        lines = update_author_families(lines, family if capability == "design" else None, family if capability == "code" else None)
+    selection = card_json_object(fields, "model plan")[capability]
     if selection.get("same_family"):
         lines = set_field(lines, "Same family evidence", "yes")
     audits[key] = metadata
@@ -2355,7 +2355,7 @@ def cmd_worker_model(args: argparse.Namespace) -> dict:
 
 def require_model_receipt(run_dir: pathlib.Path, fields: dict[str, str], stage: str,
                           attempt: str | None, worker: str | None) -> None:
-    if fields.get("model policy") != "required" or model_role(stage) is None:
+    if fields.get("model policy") != "required" or plan_key(stage) is None:
         return
     metadata = card_json_object(fields, "worker models").get(f"{attempt}/{stage}")
     if not attempt or not worker or not metadata or metadata["worker"] != worker:
@@ -2400,7 +2400,7 @@ def cmd_finish(args: argparse.Namespace) -> dict:
     elif args.result or args.revision:
         raise SystemExit("Use settle-and-route for combined Verify")
     design = card_json_object(fields, "design dispatch")
-    if design or (model_role(stage) == "design" and fields.get("model policy") == "required"):
+    if design or (plan_key(stage) == "design" and fields.get("model policy") == "required"):
         receipt = {"stage": stage, "id": args.model_attempt, "worker": args.model_worker}
         if not design and receipt == card_json_object(fields, "last design receipt"):
             out = {"ok": True, "action": "finish", "stage": stage, "replayed": True}

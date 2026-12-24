@@ -1,8 +1,8 @@
 # Spawn contract (parent → isolated subagent)
 
-Use [ordinary dispatch](dispatch.md) first. Load the relevant sections below for separate commands, batches, recovery or re-entry. Use a **fresh** isolated session on every skill entry or HITL re-entry. Launch through the active client, for example with `Task`, `invoke_subagent`, `spawn_agent`, or `Agent`. Use the same launcher for the entire run.
+Use [ordinary dispatch](dispatch.md) first. Load the relevant sections below for separate commands, batches, recovery or re-entry. Use a **fresh** isolated session on every skill entry or HITL re-entry. Launch through the active client. Use the same launcher for the entire run.
 
-Disable conversation forking where the launcher supports it (Codex `fork_turns: "none"`). Pass the generated handoff, workspace and skill root if needed, and the minimum relevant evidence references. Follow [Workflow evidence](evidence-loading.md) for large artifacts and re-reviews.
+Disable conversation forking where the launcher supports it. Pass the generated handoff, workspace and skill root if needed, and the minimum relevant evidence references. Follow [Workflow evidence](evidence-loading.md) for large artifacts and re-reviews.
 
 ## Boundary
 

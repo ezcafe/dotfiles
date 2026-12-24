@@ -16,7 +16,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from _acceptance import unpaid_checks
-from _models import model_plan_error, model_role
+from _models import model_plan_error, plan_key
 from _card_lib import (
     ALL_LENS_IDS,
     DESIGN_REVIEW_OUTPUTS,
@@ -543,7 +543,7 @@ def evaluate(
     tiny = has_note(fields, "tiny-contract-tweak") and has_provenance(fields, "tiny-contract-tweak")
 
     retry = fields.get("design retry", "none")
-    if retry != "none" and model_role(retry) == "design":
+    if retry != "none" and plan_key(retry) == "design":
         route = {"phase": "pre-build", "next": retry, "skill": skill_for(retry),
                  "reason": "Reconcile partial design artifacts in a fresh session",
                  "blocked_by": [], "warnings": warnings, "validation_errors": validation_errors}
@@ -573,7 +573,7 @@ def evaluate(
             )
         else:
             route["receipt"] = stage_receipt(route["next"])
-            if model_role(route["next"]) == "design" and fields.get("model policy") == "required":
+            if plan_key(route["next"]) == "design" and fields.get("model policy") == "required":
                 route["receipt"] = "design"
                 if route["next"] == "gate-a" and not any((run_dir / name).exists() for name in (
                     "01a-gate-a.md", "02-skim.md", "02-analysis.md"
@@ -585,8 +585,6 @@ def evaluate(
                 fields.get("model policy") == "required" or card_json_object(fields, "run binding")
             ):
                 route["requires_dispatch"] = True
-            if fields.get("model policy") == "required":
-                route["model_role"] = model_role(route["next"])
     if route["next"] in {"gate-b", "gate-c"} and not validation_errors:
         gate = route["next"][-1]
         raw = fields.get(f"gate {gate} request", "none")
@@ -1167,8 +1165,6 @@ def format_compact(result: dict[str, Any]) -> str:
         parts.append("bundle=" + ",".join(result["bundle"]))
     if result.get("model_stage"):
         parts.append("model_stage=" + result["model_stage"])
-    if result.get("model_role"):
-        parts.append(f"model_role={result['model_role']}")
     if result.get("parallel_stages"):
         parts.append("parallel_stages=" + ",".join(result["parallel_stages"]))
     parts.append(f"reason={result['reason']}")

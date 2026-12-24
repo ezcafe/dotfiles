@@ -54,9 +54,9 @@ class CardOpsTests(unittest.TestCase):
     def model_inventory():
         return [
             {"runtime": "native", "model": "gpt-6.2-sol", "family": "OpenAI",
-             "efforts": ["medium", "high"], "roles": ["design", "code", "design-review", "code-review", "merge"]},
+             "efforts": ["medium", "high"], "capabilities": ["design", "code", "design-review", "code-review", "merge"]},
             {"runtime": "native", "model": "gemini-pro", "family": "Gemini",
-             "efforts": ["high", "xhigh"], "roles": ["design-review", "code-review"]},
+             "efforts": ["high", "xhigh"], "capabilities": ["design-review", "code-review"]},
         ]
 
     def preflight(self, run, *args, inventory=None):
@@ -798,10 +798,10 @@ class CardOpsTests(unittest.TestCase):
         self.run_cmd([
             "seed", str(self.run_dir), "--slug", "20261219-operational",
             "--mode", "simple", "--profile", "skip-review", "--has", "no,no,no,no",
-            "--ideation-confirmed", "Update the CI publishing role and build cache",
+            "--ideation-confirmed", "Update the CI publishing permissions and build cache",
         ])
         for token, evidence in (
-            ("operational-security", "CI workflow changes the publishing role"),
+            ("operational-security", "CI workflow changes the publishing permissions"),
             ("performance-check", "Build cache changes an explicitly measured CI latency target"),
         ):
             self.run_cmd(["note", str(self.run_dir), "--token", token, "--evidence", evidence])

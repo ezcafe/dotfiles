@@ -33,7 +33,7 @@ class EfficiencyTests(unittest.TestCase):
 
     def catalog(self):
         return [dict(runtime="local", model=name, family="gpt", efforts=["low", "medium", "high"],
-                     roles=["design", "design-review", "code", "code-review", "merge"])
+                     capabilities=["design", "design-review", "code", "code-review", "merge"])
                 for name in ("gpt-5.6-luna", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra")]
 
     def setup_run(self, mode="simple"):
@@ -43,7 +43,7 @@ class EfficiencyTests(unittest.TestCase):
         self.cmd("seed", "--slug", "test", "--bind-worktree", "--mode", mode, "--has", "no,no,no,no",
                  "--ideation-confirmed", "Adjust invoice rounding")
         inventory = self.catalog() + [dict(self.catalog()[0], model="gemini-pro", family="gemini",
-                                           roles=["design-review", "code-review"])]
+                                           capabilities=["design-review", "code-review"])]
         inventory[0]["secret"] = "omitted"
         path = self.root / "inventory.json"
         path.write_text(json.dumps(inventory))
@@ -61,7 +61,7 @@ class EfficiencyTests(unittest.TestCase):
         self.assertEqual(launch_config("code-review-phase", fields)["model"], "gpt-6.3-astra")
         (self.config / "models.json").write_text('{"gpt-6.2-sol":{"priority":1}}')
         self.assertEqual(inventory_rows(self.catalog())[2]["priority"], 1)
-        (self.config / "models.json").write_text('{"gpt-6.2-sol":{"roles":["review"]}}')
+        (self.config / "models.json").write_text('{"gpt-6.2-sol":{"capabilities":["review"]}}')
         with self.assertRaises(ValueError):
             model_preferences()
 
@@ -104,6 +104,7 @@ class EfficiencyTests(unittest.TestCase):
         self.setup_run("full")
         handoff = self.cmd("prepare", "--next", "gate-a")
         self.assertEqual(handoff["bundle"], ["gate-a", "skim", "analyze"])
+        self.assertEqual(set(handoff["launch"]), {"runtime", "model", "effort"})
         self.assertEqual(handoff["launch"]["effort"], "medium")
         attempt = handoff["assignment"]["attempt"]
         self.cmd("dispatch", "--bind", attempt, "--worker", "worker")

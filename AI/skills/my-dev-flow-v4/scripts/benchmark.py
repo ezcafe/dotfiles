@@ -20,11 +20,11 @@ def sample(skill, root):
 
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     catalog = [dict(runtime="local", model=model, family="gpt", efforts=["low", "medium", "high"],
-                    roles=["design", "code", "design-review", "code-review", "merge"])
+                    capabilities=["design", "code", "design-review", "code-review", "merge"])
                for model in ("gpt-5.6-luna", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra")]
     inventory = root / "models.json"
     inventory.write_text(json.dumps(catalog + [dict(catalog[0], model="gemini-pro", family="gemini",
-                                                   roles=["design-review", "code-review"])]))
+                                                   capabilities=["design-review", "code-review"])]))
     import _card_lib as lib
     scope = getattr(lib, "command_scope", nullcontext)
     result = {"parent_bytes": (skill / "SKILL.md").stat().st_size}
@@ -142,7 +142,10 @@ def main():
     results = {}
     for label, skill in (("baseline", args.baseline), ("current", Path(__file__).resolve().parents[1])):
         if skill:
-            output = subprocess.check_output([sys.executable, "-B", __file__, "--sample", str(skill)])
+            # Use each revision's fixture so its catalog matches its inventory schema.
+            driver = skill / "scripts" / "benchmark.py"
+            output = subprocess.check_output([sys.executable, "-B", str(driver) if driver.is_file() else __file__,
+                                              "--sample", str(skill)])
             results[label] = json.loads(output)
     print(json.dumps(results, indent=2))
 

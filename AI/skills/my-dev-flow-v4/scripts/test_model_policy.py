@@ -9,8 +9,8 @@ class ModelPolicyTests(unittest.TestCase):
     def setUp(self):
         self.rows = inventory_rows([
             dict(runtime="local", model=f"{family}-{tier}", family=family, tier=tier,
-                 efforts=["low", "medium", "high"], roles=roles)
-            for family, roles in (("gpt", ["design", "code", "merge"]),
+                 efforts=["low", "medium", "high"], capabilities=capabilities)
+            for family, capabilities in (("gpt", ["design", "code", "merge"]),
                                   ("gemini", ["design-review", "code-review"]))
             for tier in ("economy", "standard", "advanced")
         ])
@@ -56,7 +56,7 @@ class ModelPolicyTests(unittest.TestCase):
             inventory_rows([{**self.rows[0], "tier": "invalid"}])
 
     def test_design_only_inventory_for_planning(self):
-        inventory = [{**r, "roles": [r["roles"][0]]} for r in self.rows]
+        inventory = [{**r, "capabilities": [r["capabilities"][0]]} for r in self.rows]
         plan = select_plan(inventory, {"stop after": "plan"}, allow_fallback=False)
         self.assertEqual(set(plan), {"design", "design-review"})
         with self.assertRaisesRegex(ValueError, "code/code-review"):
