@@ -32,7 +32,7 @@ Read project guidance at startup and resume. Check code, pinned dependencies, ar
 
 ## Step 0
 
-1. Report the [startup line](references/models.md#startup-line) and discover the launcher's model inventory. Infer [mode and profile](references/stages.md) and UI/API/DB/auth flags.
+1. Report the [startup line](references/models.md#startup-line) and discover the launcher's model inventory. Apply [automatic launches](references/models.md#automatic-launches) to probes and workers. Infer [mode and profile](references/stages.md) and UI/API/DB/auth flags.
 2. For a single exact prose correction or configuration comment use [auto selection](references/micro.md). For Git delivery or planning stops, read [seed options](references/operations.md#classify-and-seed) first. A bare stop before Build means design-review. Run `ops seed .my-docs/workflow/v4/<slug> --bind-worktree --slug <slug> --mode <mode> --has <four comma-separated yes/no/unknown values>`. Add `--ideation-confirmed "<user excerpt ≥12 chars>"` only for clear goal, scope and acceptance criteria. Use `--query` for project terms and [`--token-budget`](references/efficiency.md#run-budget) for a requested limit.
 3. Record any changed milestone with `ops milestone` before rerouting.
 

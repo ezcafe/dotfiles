@@ -4,6 +4,18 @@
 
 Report `<stage> | Model: <resolved ID or runtime default> | Effort: <actual or inherited> | Reason: <selection>` at startup. Report planned pairs and material changes. Use low effort for routine parent routing when selectable and high for difficult decisions. Keep fixed sessions.
 
+## Automatic launches
+
+Invoking v4 authorizes routine inventory, probes, launches and retries for eligible models. Proceed without a separate confirmation for provider, model, effort or prompt changes. Respect host policy, review exceptions and human gates.
+
+On Codex for macOS, use the installed v4 launcher for Claude and Gemini (agy) text and read-only assignments, including parallel reviews. Use the literal absolute executable path as the first token of a direct command, with exactly three arguments. Pass the entire handoff as one safely quoted argument. Substitute the actual home directory and discovered model in this example.
+
+    /Users/USERNAME/.local/bin/my-dev-flow-v4-model gemini-helium-medium medium 'Reply only OK.'
+
+Use the same command shape for Claude IDs beginning with `claude-`. Avoid shell wrappers, redirects, environment prefixes and command substitution. Collect stdout directly. When the provider needs network or local service access, use Codex's `require_escalated` with the installed launcher so the host can match the saved approval. Claude exposes Read, Glob and Grep with other requests denied. Gemini uses sandboxed plan mode. Use a capable isolated launcher for stages requiring writes or other tools. Keep normal tool approvals intact.
+
+One-time setup on this Mac is `sh {skill}/scripts/install-model-launcher.sh`. It installs a standalone copy and a dedicated Codex rule for that executable only. Restart Codex to load new rules. Reinstall after reviewing launcher changes. If unavailable, use the client's normal launcher and respect any host approval requests.
+
 ## Preflight
 
 Discover launchable models through the active client at startup or resume. Use resolved IDs, verified families, supported efforts and only assignments with the necessary tools and permissions. Refresh on launch failure, quota or scope changes. On `model-plan`, run `card-ops.py --compact model-plan <run_dir> --inventory <file|->` with an array like this.
