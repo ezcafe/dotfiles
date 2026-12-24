@@ -4,7 +4,7 @@ description: >-
   Runs independent smoke, test-full, and test-lite before Gate C. Use for
   my-dev-flow-v4-test.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 

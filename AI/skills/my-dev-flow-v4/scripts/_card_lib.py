@@ -247,7 +247,9 @@ def workflow_mismatch(fields: dict[str, str]) -> str | None:
     # Published v4 cards before the marker already recorded Run endpoint.
     if workflow == WORKFLOW_ID or (workflow is None and "run endpoint" in fields):
         return None
-    return f"Expected a {WORKFLOW_ID} run card; found {workflow or 'an unversioned card without a v4 endpoint'}"
+    if workflow:
+        return f"Expected a {WORKFLOW_ID} run card; found {workflow}"
+    return f"Expected a {WORKFLOW_ID} run card"
 
 
 def writer_attempt(fields: dict[str, str]) -> dict:

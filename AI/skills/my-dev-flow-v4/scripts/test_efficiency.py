@@ -50,6 +50,13 @@ class EfficiencyTests(unittest.TestCase):
         return self.cmd("model-plan", "--inventory", str(path))["plan"]
 
     def test_defaults_and_local_preferences(self):
+        self.assertEqual(model_preferences(), {})
+        (self.config / "models.json").write_text(json.dumps({
+            "gpt-6.3-astra": {"tier": "advanced", "priority": 10},
+            "gpt-6.2-sol": {"tier": "standard", "priority": 10},
+            "gpt-6-luna": {"tier": "economy", "priority": 10},
+            "gpt-5.6-luna": {"tier": "economy", "priority": 500},
+        }))
         rows = inventory_rows(self.catalog())
         fields = {"mode": "simple"}
         plan = select_plan(rows, fields, allow_fallback=True, policy="balanced")
@@ -125,7 +132,7 @@ class EfficiencyTests(unittest.TestCase):
 
     def test_usage_at_settlement_and_cost(self):
         rates = {"input": 2, "cached": 1, "output": 5}
-        (self.config / "models.json").write_text(json.dumps({"gpt-6.2-sol": {"usd_per_million": rates}}))
+        (self.config / "models.json").write_text(json.dumps({"gpt-6.2-sol": {"priority": 10, "usd_per_million": rates}}))
         self.setup_run()
         attempt = self.cmd("prepare", "--next", "design-phase")["assignment"]["attempt"]
         self.cmd("dispatch", "--bind", attempt, "--worker", "planner")

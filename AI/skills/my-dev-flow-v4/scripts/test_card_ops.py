@@ -82,7 +82,7 @@ class CardOpsTests(unittest.TestCase):
         self.assertEqual(next_step.evaluate(self.run_dir)["next"], "ideation")
         for foreign in (
             legacy.replace("- **Run endpoint:** local\n", ""),
-            current.replace("- **Workflow:** my-dev-flow-v4", "- **Workflow:** my-dev-flow-v3"),
+            current.replace("- **Workflow:** my-dev-flow-v4", "- **Workflow:** other-workflow"),
         ):
             card.write_text(foreign)
             self.assertEqual(next_step.evaluate(self.run_dir)["next"], "Stop — wrong workflow")

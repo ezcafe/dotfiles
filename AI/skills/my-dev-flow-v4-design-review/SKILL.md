@@ -5,7 +5,7 @@ description: >-
   design-review in full, design-verify-phase in simple). Use for
   my-dev-flow-v4-design-review.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 

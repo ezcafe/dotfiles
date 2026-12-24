@@ -4,7 +4,7 @@ description: >-
   Executes approved Gate C git actions (commit, push, PR, merge) once Tests
   success and Lenses clean hold. Use for my-dev-flow-v4-merge.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 

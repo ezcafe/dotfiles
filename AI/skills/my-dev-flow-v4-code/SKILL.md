@@ -4,7 +4,7 @@ description: >-
   Runs TDD build (Red→Green→Refactor) and fix-tests after Gate B settled,
   enforcing Verify gate (max 3). Use for my-dev-flow-v4-code.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 

@@ -4,7 +4,7 @@ The skill works with no local files. Optional overrides live under `$XDG_CONFIG_
 
 ## Model preferences
 
-[Bundled rankings](../config/models.json) supply defaults for known resolved IDs. Set `models.json` to an object like
+[Bundled defaults](../config/models.json) ship empty (`{}`) with no hardcoded model IDs. Set local `models.json` to an object like
 
 ```json
 {

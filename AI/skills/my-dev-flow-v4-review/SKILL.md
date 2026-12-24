@@ -4,7 +4,7 @@ description: >-
   Runs adversarial, quality, code-review-phase, conditional lenses,
   merge-findings, and fix-review after Build. Use for my-dev-flow-v4-review.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 

@@ -19,9 +19,15 @@ def sample(skill, root):
     from _models import inventory_rows, select_plan, launch_config
 
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    catalog = [dict(runtime="local", model=model, family="gpt", efforts=["low", "medium", "high"],
+    catalog = [dict(runtime="local", model=model, family="gpt", tier=tier, priority=priority,
+                    efforts=["low", "medium", "high"],
                     capabilities=["design", "code", "design-review", "code-review", "merge"])
-               for model in ("gpt-5.6-luna", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra")]
+               for model, tier, priority in (
+                   ("gpt-5.6-luna", "economy", 500),
+                   ("gpt-6-luna", "economy", 10),
+                   ("gpt-6.2-sol", "standard", 10),
+                   ("gpt-6.3-astra", "advanced", 10),
+               )]
     inventory = root / "models.json"
     inventory.write_text(json.dumps(catalog + [dict(catalog[0], model="gemini-pro", family="gemini",
                                                    capabilities=["design-review", "code-review"])]))

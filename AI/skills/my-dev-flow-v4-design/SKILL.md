@@ -4,7 +4,7 @@ description: >-
   Runs ideation, Gate A, skim, analyze, grill, design, design-phase, and
   design-update and TDD plan repair in an isolated subagent. Use for my-dev-flow-v4-design.
 metadata:
-  version: "4.0"
+  version: "4.2"
   spec: "https://agentskills.io"
 ---
 
