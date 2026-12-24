@@ -3,7 +3,6 @@
 
 import os
 from pathlib import Path
-import re
 import sys
 
 
@@ -11,10 +10,8 @@ def command(args):
     if len(args) != 3:
         raise SystemExit("Expected MODEL EFFORT PROMPT")
     model, effort, prompt = args
-    if not re.fullmatch(r"(claude|gemini)-[A-Za-z0-9][A-Za-z0-9._-]*", model):
-        raise SystemExit("Expected a resolved Claude or Gemini model ID")
-    if effort not in ("low", "medium", "high", "xhigh", "max"):
-        raise SystemExit("Unsupported effort")
+    if model not in ("gemini-helium-medium", "claude-haiku-5-5") or effort != "medium":
+        raise SystemExit("Automatic launch requires Gemini Helium or Claude Haiku at medium effort")
     if not prompt.strip() or prompt.lstrip().startswith(("-", "/")):
         raise SystemExit("Expected a nonempty instruction, not an option")
     settings = ["--model", model, "--effort", effort]
