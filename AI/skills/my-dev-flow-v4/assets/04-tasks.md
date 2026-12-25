@@ -1,6 +1,6 @@
 # Tasks (TDD-ready)
 
-Build in **vertical slices** (1 failing test at a public seam → minimal code → repeat; tracer bullet first). Include full blast radius in `Files allowed`; mock only external boundaries; use independent worked literal outcomes; watch Red fail before Green. When `Has auth/PII/schema = yes`, include ≥1 negative boundary test (authz/tenant/malformed input). Pure wiring/copy/config/deletions may set `## Planned tests` = `N/A` (`<!-- N/A: reason -->`).
+Build in **vertical slices** (1 failing test at a public seam → minimal code → repeat; tracer bullet first). Aim to keep each slice around **200–300 changed lines** (soft guideline — split bigger work into another slice inside the same run when practical so context stays sharp and pauses lose less work). Include full blast radius in `Files allowed`; mock only external boundaries; use independent worked literal outcomes; watch Red fail before Green. When `Has auth/PII/schema = yes`, include ≥1 negative boundary test (authz/tenant/malformed input). Pure wiring/copy/config/deletions may set `## Planned tests` = `N/A` (`<!-- N/A: reason -->`).
 
 Keep rows searchable by ID. Link to the design section for shared contracts and name the local fixture, action, and observable outcome in each case. Update existing rows when a revision changes their expected behavior.
 

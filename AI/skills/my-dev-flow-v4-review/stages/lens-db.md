@@ -1,6 +1,6 @@
 # lens-db — DB
 
-Follow [lenses-overview.md](lenses-overview.md). Read `{database-and-data-model}/SKILL.md` *(if installed)*, `03-design.md` DB contracts/queries, `04-tasks.md`, draft schema/migration/persistence files, and project `AGENTS.md` Database section if present.
+Follow [lenses-overview.md](lenses-overview.md). Read `{database-and-data-model}/SKILL.md` *(if installed)*, `03-design.md` DB contracts/queries, `04-tasks.md`, draft schema/migration/persistence files, and project `AGENTS.md` / `CLAUDE.md` Database section if present.
 
 Check:
 - Typed columns/nullability; indexes & uniques match real queries and idempotency

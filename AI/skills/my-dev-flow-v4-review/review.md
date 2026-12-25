@@ -10,7 +10,7 @@
 
 ## Passes
 
-Inspect each draft hunk in context. Check that it implements or verifies a requirement, preserves an affected contract, or removes code made unused by the change. Flag unrelated edits even in owned files. Follow callers, contracts and tests as needed to confirm or disprove impact. Report only problems introduced or exposed by this change. Lite shares one diff read across both passes. Full keeps separate passes. Specialist lenses use the scope and findings rules within their own domain and file.
+Inspect each draft hunk in context. Check that it implements or verifies a requirement, preserves an affected contract, or removes code made unused by the change. Also check in the other direction: walk every active decision ID, requirement, and acceptance criterion in `03-design.md` and `04-tasks.md` against the draft and test evidence, and flag any silent omission (missing implementation and no passing check) as **Major**. Flag unrelated edits even in owned files. Follow callers, contracts and tests as needed to confirm or disprove impact. Report only problems introduced or exposed by this change. Lite shares one diff read across both passes. Full keeps separate passes. Specialist lenses use the scope and findings rules within their own domain and file.
 
 **Adversarial** — Trace changed behavior through success, failure, empty inputs, retries, concurrent updates and resource cleanup. Check permissions, tenant isolation, validation, encoding, secrets, untrusted tool inputs and parser differences. Check hot paths for excess I/O, N+1 queries and unbounded work. Verify logging, metrics and redaction on failures. For Critical/Major security findings show `source → boundary → sink`, controls checked and bounded impact.
 

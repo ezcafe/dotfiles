@@ -17,6 +17,28 @@ Run `card-ops.py upgrade .my-docs/workflow/v4/<slug> [--profile lite|full]` (man
 
 Resume in the original run directory. Earlier v4 cards with `Run endpoint` remain resumable in place. Use `card-ops.py --compact brief <run_dir>` on resume or after long exchanges. Reuse its route. Read card fields or recent log entries only as needed. Use `card-ops.py workers <run_dir>` to inspect active attempts and available batch slots. Reconcile [interrupted parallel work](spawn-contract.md#parallel-recovery) when pending items survive a restart. Stop on `done`, `stopped`, or **paused-wait** unless a new user instruction changes the endpoint. Record new Git delivery scope with [`request-delivery`](gate-c.md#delivery-intent) and re-route. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](inline-build-recovery.md).
 
+### Quota pause and handoff
+
+When stopping mid-run (for example a 5-hour quota reset or session switch), write a compact `HANDOFF.md` inside the run folder instead of relying on chat history:
+
+```sh
+python3 -B "$ops" --compact handoff "$run_dir" --pause --reason quota-reset --gotcha "Keep migration additive"
+```
+
+This records `Status: paused` with a `waiting — quota-reset` note (recognized as `paused-wait`) and lists **Done**, **In progress**, **Next**, **Gotchas**, and exact resume commands. Drop `--pause` for a read-only snapshot. When ready to continue:
+
+```sh
+python3 -B "$ops" --compact handoff "$run_dir" --resume
+```
+
+### Optional client hooks
+
+To enforce hard rules outside prompt text with zero tokens on passing edits, wire `scripts/hook-guard.py` as a `PreToolUse` hook (exits `0` silently on pass; prints one line to stderr and exits `2` on block). It always blocks secret `.env*` paths and symlinks pointing to them (allowing `.env.example`/`.sample`/`.template`/`.dist`). When `V4_HOOK_ROLE=subagent` and `V4_RUN_DIR` points to the active run, it also blocks direct edits to `00-run.md` and edits outside `Owned files`. It checks file-tool paths only and does not parse `Bash` commands.
+
+```json
+{"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|Read","command":"python3 -B AI/skills/my-dev-flow-v4/scripts/hook-guard.py"}]}}
+```
+
 ## Turn loop
 
 1. For `writer-reconcile`, recover the [recorded writer](spawn-contract.md#single-writer-recovery) before starting or replacing a worker.

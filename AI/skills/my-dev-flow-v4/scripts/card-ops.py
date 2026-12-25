@@ -1136,7 +1136,8 @@ def cmd_specialist(args):
 
 def refresh_map(run_dir, root):
     # Discovery hints only. Never embed source or untrusted command output.
-    names = {"AGENTS.md", "README.md", "CONTRIBUTING.md", "package.json", "pyproject.toml",
+    names = {"AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "DESIGN_GUIDE.md",
+             "README.md", "CONTRIBUTING.md", "package.json", "pyproject.toml",
              "go.mod", "Cargo.toml", "Makefile", "pom.xml", "build.gradle", "tsconfig.json",
              "pnpm-workspace.yaml", "Gemfile", "pytest.ini"}
     paths = git_output(root, "ls-files", "-z").decode(errors="replace").split("\0")
@@ -1197,6 +1198,64 @@ def cmd_brief(args):
             "active": sorted(active_workers(fields)), "failures": [
                 f"{name}/{item.get('id')}" for name, item in card_json_object(fields, "open failures").items()
             ][:8], "route": route}
+
+
+def cmd_handoff(args: argparse.Namespace) -> dict:
+    from _handoff import DEFAULT_PAUSE_REASON, _sanitize_reason, write_handoff
+
+    if args.pause and args.resume:
+        raise SystemExit("Use either --pause or --resume, not both")
+    card, lines = load_card(args.run_dir)
+    fields, _ = parse_card("\n".join(lines))
+    status = fields.get("status", "").lower()
+    if (args.pause or args.resume) and status in {"done", "stopped"}:
+        raise SystemExit(f"Cannot pause or resume a '{status}' run")
+    has_waiting = any(
+        tok.lower().startswith(("waiting —", "waiting -"))
+        for tok in parse_csv_tokens(fields.get("notes", ""))
+    )
+    armed = fields.get("build armed", "").lower()
+    pending_arm = any(tok in armed for tok in ("async", "pending", "waiting")) and not armed.startswith("yes")
+    reason = _sanitize_reason(args.reason or DEFAULT_PAUSE_REASON) if (args.pause or args.reason) else ""
+    if args.pause:
+        lines = set_field(lines, "Status", "paused", section="## Core")
+        lines = add_note_token(lines, f"waiting — {reason}")
+        lines = append_run_log(lines, f"handoff paused — {reason}")
+        write_lines(card, lines)
+        fields, _ = parse_card("\n".join(lines))
+        has_waiting = True
+    elif args.resume:
+        if status == "paused" and (pending_arm or not has_waiting):
+            raise SystemExit("Run is paused for another reason (no waiting handoff note or pending async arm); resolve that pause directly")
+        lines = remove_notes_matching(lines, "waiting —")
+        lines = remove_notes_matching(lines, "waiting -")
+        if status == "paused":
+            lines = set_field(lines, "Status", "running", section="## Core")
+        lines = append_run_log(lines, "handoff resumed")
+        write_lines(card, lines)
+        fields, _ = parse_card("\n".join(lines))
+    route = load_router().evaluate(args.run_dir)
+    if args.resume:
+        return {"ok": True, "action": "handoff-resume", "status": fields.get("status"), "route": route}
+    resumable_pause = bool(args.pause or (fields.get("status", "").lower() == "paused" and has_waiting and not pending_arm))
+    handoff_path = write_handoff(
+        args.run_dir,
+        fields,
+        route,
+        active=active_workers(fields),
+        reason=reason,
+        gotchas=args.gotcha,
+        paused=resumable_pause,
+    )
+    return {
+        "ok": True,
+        "action": "handoff",
+        "path": str(handoff_path),
+        "status": fields.get("status"),
+        "paused": bool(args.pause),
+        "reason": reason or None,
+        "next": route.get("next"),
+    }
 
 
 def cmd_migrate(args):
@@ -2894,6 +2953,14 @@ def build_parser() -> argparse.ArgumentParser:
         parser.add_argument("--changed", action="append", default=[])
         parser.add_argument("--seen-memory")
     brief.set_defaults(func=cmd_brief)
+
+    ho = sub.add_parser("handoff", help="Write compact HANDOFF.md for session switches or quota pauses")
+    ho.add_argument("run_dir", type=pathlib.Path)
+    ho.add_argument("--reason", default="", help="Pause or handoff reason (default with --pause: quota-reset)")
+    ho.add_argument("--gotcha", action="append", default=[], help="Short gotcha line to preserve (repeatable)")
+    ho.add_argument("--pause", action="store_true", help="Pause run with waiting — <reason> note")
+    ho.add_argument("--resume", action="store_true", help="Clear waiting pause note and restore running status")
+    ho.set_defaults(func=cmd_handoff)
 
     retro = sub.add_parser("retro", help="Refresh the retrospective for a closed run")
     retro.add_argument("run_dir", type=pathlib.Path)
