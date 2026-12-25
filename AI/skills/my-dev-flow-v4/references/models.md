@@ -10,7 +10,11 @@ Use the active IDE's isolated worker launcher. Follow its permission settings an
 
 ## Preflight
 
-Discover launchable models through the active client at startup or resume. Use resolved IDs, verified families, supported efforts and only assignments with the necessary tools and permissions. Refresh on launch failure, quota or scope changes. On `model-plan`, run `card-ops.py --compact model-plan <run_dir> --inventory <file|->` with an array like this.
+Discover all launchable models through the active client at startup or resume and select task assignments from that list. Use resolved IDs, verified families, supported efforts and only assignments with the necessary tools and permissions. Refresh on launch failure, quota or scope changes.
+
+When a model becomes unavailable or hits quota mid-run, first release any in-flight stopped/failed attempt (`dispatch --retry` / `writer --retry` / `parallel --retry`), then re-run `model-plan <run_dir> --reuse-inventory --exclude <model>` (accumulates across repeated `--reuse-inventory` calls until a fresh `--inventory` clears it) or pass a fresh `--inventory` without it so the selector picks an alternative matching the rules (capability, tier such as `advanced`/`standard`/`economy`, effort, priority, and reviewer independence). Only when `quota_check` is enabled (default on; disable via `seed --no-quota-check` or `quota-check --off`) and all eligible models or required independent pairs are unavailable, follow [quota pause and auto-resume](operations.md#quota-pause-and-auto-resume) instead of retrying in a loop. After a quota pause, `--reuse-inventory` is blocked until you re-discover live available models with a fresh `--inventory`.
+
+On `model-plan`, run `card-ops.py --compact model-plan <run_dir> --inventory <file|->` with an array like this.
 
 ```json
 [

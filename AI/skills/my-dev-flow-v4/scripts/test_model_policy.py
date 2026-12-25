@@ -24,7 +24,8 @@ class ModelPolicyTests(unittest.TestCase):
             ("gate-a", "economy", "low"), ("skim", "economy", "low"), ("design", "advanced", "high"),
             ("analyze", "standard", "medium"), ("build", "standard", "medium"),
             ("adversarial", "advanced", "high"), ("quality", "standard", "medium"),
-            ("smoke", "economy", "low"), ("test-full", "standard", "medium"),
+            ("smoke", "economy", "low"), ("test-lite", "economy", "low"), ("fix-tests", "economy", "low"),
+            ("test-full", "standard", "medium"),
             ("lens-security", "advanced", "high"), ("merge", "economy", "low"),
         ):
             with self.subTest(stage=stage):
@@ -40,7 +41,8 @@ class ModelPolicyTests(unittest.TestCase):
         for stage in ("fix-review", "quality", "build"):
             self.assertEqual(launch_config(stage, fields)["effort"], "medium")
         fields["gate b settle gen"] = "1"
-        self.assertEqual(launch_config("fix-tests", fields)["effort"], "medium")
+        self.assertEqual(launch_config("fix-tests", fields)["effort"], "low")
+        self.assertTrue(launch_config("fix-tests", fields)["model"].endswith("economy"))
         fields["verify attempts"] = "2"
         self.assertEqual(launch_config("build", fields)["model"], "gpt-advanced")
         fields["writer attempt"] = '{"stage":"build","target":["standard","medium"]}'

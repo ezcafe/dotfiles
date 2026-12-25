@@ -42,7 +42,7 @@ Follow [upgrade](references/operations.md#mid-run-upgrade). Require fresh full d
 
 ### Resume and abort
 
-Use `ops brief <run_dir>` and reuse its route. For quota pauses or session switches use [handoff](references/operations.md#quota-pause-and-handoff). On revision mismatch see [safe migration](references/operations.md#revision-migration). For repeat reads pass `--seen-memory <memory_id>`. Preserve partial artifacts. Inspect `ops workers` and [reconcile interrupted work](references/operations.md#resume-and-abort) before replacing workers.
+Use `ops brief <run_dir>` and reuse its route. The 5h/quota check is on by default (turn off with `seed --no-quota-check` or `ops quota-check <run_dir> --off`); when enabled and required models hit quota or rate limits, follow [quota pause and auto-resume](references/operations.md#quota-pause-and-auto-resume). On revision mismatch see [safe migration](references/operations.md#revision-migration). For repeat reads pass `--seen-memory <memory_id>`. Preserve partial artifacts. Inspect `ops workers` and [reconcile interrupted work](references/operations.md#resume-and-abort) before replacing workers.
 
 ### Status and resume
 

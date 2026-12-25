@@ -64,7 +64,9 @@ class EfficiencyTests(unittest.TestCase):
         fields["model plan"] = json.dumps(plan)
         for stage in ("design-phase", "build"):
             self.assertEqual(launch_config(stage, fields)["model"], "gpt-6.2-sol")
-        self.assertEqual(launch_config("smoke", fields)["model"], "gpt-6-luna")
+        self.assertEqual(launch_config("fix-tests", fields)["model"], "gpt-6-luna")
+        # Balanced same-family reviewer must differ from all author models (including economy fix-tests).
+        self.assertEqual(launch_config("smoke", fields)["model"], "gpt-5.6-luna")
         self.assertEqual(launch_config("code-review-phase", fields)["model"], "gpt-6.3-astra")
         (self.config / "models.json").write_text('{"gpt-6.2-sol":{"priority":1}}')
         self.assertEqual(inventory_rows(self.catalog())[2]["priority"], 1)
@@ -150,7 +152,7 @@ class EfficiencyTests(unittest.TestCase):
     def test_combined_commands_and_parent_usage(self):
         self.setup_run()
         data = self.cmd("prepare", "--next", "design-phase")
-        self.assertEqual(data["initial_evidence_tokens"], 2000)
+        self.assertEqual(data["initial_evidence_tokens"], 1500)
         attempt = data["assignment"]["attempt"]
         params = ["--stage", "design-phase", "--attempt", attempt, "--worker", "w",
                   "--runtime", "local", "--model", data["launch"]["model"], "--family", "gpt", "--effort", "medium"]

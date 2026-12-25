@@ -67,7 +67,7 @@ Repeated passing check IDs with matching commands, exercised paths, environments
 
 ## Initial evidence and timing
 
-Simple mode starts at 2,000 estimated tokens, Build at 4,000, fixes at 1,500, Smoke at 1,000 and Merge at 500. Full mode retains its existing limits. A bundled stage uses the largest applicable budget. Local `initial_evidence_tokens` overrides apply to both modes, then `simple_evidence_tokens` overrides simple only. Expand whenever the initial range is insufficient.
+Simple mode starts at 1,500 estimated tokens, Build at 3,000, fixes at 1,200, Smoke at 800 and Merge at 500. Full mode starts at 5,000 default, Skim at 1,500, Build at 6,000, fixes at 3,000, Smoke at 1,500 and Merge at 800. A bundled stage uses the largest applicable budget. Local `initial_evidence_tokens` overrides apply to both modes, then `simple_evidence_tokens` overrides simple only. Expand whenever the initial range is insufficient.
 
 Prepare caches up to 512 anchor locations in the run's `.evidence-index.json`. Device, inode, byte size, modification and change times invalidate individual lookups. On a hit, range selection seeks to the saved byte offset and reads only budgeted lines. Missing anchors trigger a streaming scan. Entries contain hashes and line and byte offsets only. Recovery ignores malformed indexes. The cache cannot settle a check or establish a revision. A command fingerprints the skill once. Worktree verification still reads current content, including untracked files, and shares hard-link digests only within a scan.
 

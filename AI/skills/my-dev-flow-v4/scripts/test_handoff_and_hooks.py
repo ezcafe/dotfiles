@@ -88,6 +88,102 @@ class HandoffAndHooksTests(unittest.TestCase):
         route_resumed = next_step.evaluate(self.run_dir)
         self.assertNotEqual(route_resumed["next"], "Stop — stay paused")
 
+    def test_handoff_reset_at_and_if_ready(self):
+        future = "2099-01-01T00:00:00+00:00"
+        paused = self.cmd("handoff", "--pause", "--reason", "quota-reset", "--reset-at", future)
+        self.assertEqual(paused["reset_at"], future)
+        self.assertIn("--resume --if-ready", (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8"))
+        waiting = self.cmd("handoff", "--resume", "--if-ready")
+        self.assertEqual(waiting["action"], "handoff-wait")
+        self.assertFalse(waiting["ready"])
+        self.assertEqual(waiting["status"], "paused")
+
+        past = "2020-01-01T00:00:00Z"
+        self.cmd("handoff", "--pause", "--reason", "quota-reset", "--reset-at", past)
+        resumed = self.cmd("handoff", "--resume", "--if-ready")
+        self.assertEqual(resumed["action"], "handoff-resume")
+        self.assertTrue(resumed["ready"])
+        self.assertEqual(resumed["status"], "running")
+
+        with self.assertRaises(SystemExit):
+            self.cmd("handoff", "--if-ready")
+        with self.assertRaises(SystemExit):
+            self.cmd("handoff", "--pause", "--reset-at", "2026-12-25T14:00:00")
+
+    def test_quota_check_default_on_and_toggle(self):
+        self.assertTrue(self.cmd("quota-check")["enabled"])
+        self.assertTrue(self.cmd("brief")["quota_check"])
+        self.assertTrue(self.cmd("model-plan")["quota_check"])
+        self.assertFalse(self.cmd("quota-check", "--off")["enabled"])
+        self.assertFalse(self.cmd("brief")["quota_check"])
+        self.assertFalse(self.cmd("model-plan")["quota_check"])
+        self.assertTrue(self.cmd("quota-check", "--on")["enabled"])
+        with self.assertRaises(SystemExit):
+            self.cmd("quota-check", "--on", "--off")
+
+        alt_dir = self.root / ".my-docs/workflow/v4/demo-off"
+        parsed = card_ops.build_parser().parse_args([
+            "seed", str(alt_dir), "--slug", "demo-off", "--bind-worktree",
+            "--mode", "simple", "--has", "no,no,no,no", "--no-quota-check",
+        ])
+        parsed.func(parsed)
+        check_parsed = card_ops.build_parser().parse_args(["quota-check", str(alt_dir)])
+        self.assertFalse(check_parsed.func(check_parsed)["enabled"])
+
+    def test_model_plan_exclude_fallback_and_exhaustion(self):
+        inventory = [
+            {"runtime": "native", "model": "gpt-primary", "family": "gpt", "tier": "standard",
+             "priority": 10, "efforts": ["low", "medium", "high"],
+             "capabilities": ["design", "code", "merge"]},
+            {"runtime": "native", "model": "gpt-backup", "family": "gpt", "tier": "standard",
+             "priority": 20, "efforts": ["low", "medium", "high"],
+             "capabilities": ["design", "code", "merge"]},
+            {"runtime": "native", "model": "gemini-rev", "family": "gemini", "tier": "advanced",
+             "priority": 10, "efforts": ["low", "medium", "high"],
+             "capabilities": ["design-review", "code-review"]},
+        ]
+        inv_path = self.root / "inv.json"
+        inv_path.write_text(json.dumps(inventory), encoding="utf-8")
+
+        initial = self.cmd("model-plan", "--inventory", str(inv_path))
+        self.assertEqual(initial["plan"]["design"]["model"], "gpt-primary")
+
+        # Exclude exhausted primary model -> falls back to matching alternative and keeps full cache intact.
+        fallback = self.cmd("model-plan", "--reuse-inventory", "--exclude", "gpt-primary")
+        self.assertEqual(fallback["plan"]["design"]["model"], "gpt-backup")
+        self.assertEqual(fallback["excluded"], ["gpt-primary"])
+        cached = json.loads((self.run_dir / ".launcher-inventory.json").read_text(encoding="utf-8"))
+        self.assertEqual({row["model"] for row in cached}, {"gpt-primary", "gpt-backup", "gemini-rev"})
+
+        # Subsequent --exclude accumulates with prior Excluded models instead of re-enabling gpt-primary.
+        with self.assertRaisesRegex(SystemExit, "No launchable independent"):
+            self.cmd("model-plan", "--reuse-inventory", "--exclude", "gpt-backup")
+
+        # Excluding remaining reviewer reports all models unavailable.
+        with self.assertRaisesRegex(SystemExit, "All available models are excluded"):
+            self.cmd("model-plan", "--reuse-inventory", "--exclude", "gpt-backup", "--exclude", "native/gemini-rev")
+
+        # Quota pause sets Model recheck: required, blocking --reuse-inventory until fresh --inventory succeeds.
+        self.cmd("handoff", "--pause", "--reason", "quota-reset", "--reset-at", "2020-01-01T00:00:00Z")
+        self.assertEqual(self.cmd("brief")["model_recheck"], "required")
+        self.cmd("handoff", "--resume", "--if-ready")
+        with self.assertRaisesRegex(SystemExit, "fresh model-plan --inventory"):
+            self.cmd("model-plan", "--reuse-inventory")
+        refreshed = self.cmd("model-plan", "--inventory", str(inv_path))
+        self.assertEqual(refreshed["plan"]["design"]["model"], "gpt-primary")
+        self.assertEqual(self.cmd("brief")["model_recheck"], "none")
+
+        # Corrupted Reset at in HANDOFF.md produces a clean SystemExit rather than raw ValueError.
+        self.cmd("handoff", "--pause", "--reason", "quota-reset")
+        handoff = self.run_dir / "HANDOFF.md"
+        handoff.write_text(handoff.read_text(encoding="utf-8") + "\nReset at: `not-a-date`\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "Invalid Reset at"):
+            self.cmd("handoff", "--resume", "--if-ready")
+
+        # --exclude without --inventory/--reuse-inventory is rejected.
+        with self.assertRaises(SystemExit):
+            self.cmd("model-plan", "--exclude", "gpt-primary")
+
     def test_handoff_rejects_conflicting_or_closed_flags(self):
         with self.assertRaises(SystemExit):
             self.cmd("handoff", "--pause", "--resume")

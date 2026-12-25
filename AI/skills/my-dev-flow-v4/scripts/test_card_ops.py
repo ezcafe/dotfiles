@@ -183,7 +183,7 @@ class CardOpsTests(unittest.TestCase):
         out = run("prompt", "--next", "smoke")
         self.assertEqual(set(out["large_evidence"]), {"04-tasks.md", "06-test-log.md"})
         self.assertEqual(out["references"]["T1"], "04-tasks.md#T1")
-        self.assertEqual(out["initial_evidence_tokens"], 1000)
+        self.assertEqual(out["initial_evidence_tokens"], 800)
 
     def test_design_resume_replay_and_delivery_during_review(self):
         workflow, run = self.bound_design()

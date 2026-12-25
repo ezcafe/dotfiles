@@ -9,14 +9,15 @@ from typing import Iterable
 
 from _card_lib import (
     card_json_object,
-    split_tokens_preserve_case,
     require_single_line,
+    split_tokens_preserve_case,
     write_text_atomic,
 )
 
 DEFAULT_PAUSE_REASON = "quota-reset"
 MAX_GOTCHAS = 8
 ARTIFACT_RESULT_RE = re.compile(r"^\*{0,2}Result:?\*{0,2}\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+RESET_AT_RE = re.compile(r"^Reset at:\s*`([^`]+)`\s*$", re.MULTILINE)
 
 
 def _artifact_status(run_dir: pathlib.Path, filename: str) -> str | None:
@@ -38,6 +39,35 @@ def _sanitize_reason(reason: str) -> str:
     return re.sub(r"\s*,\s*", "; ", clean).replace("|", "/")[:80]
 
 
+def parse_reset_at(raw: str) -> dt.datetime:
+    """Parse an ISO-8601 timestamp with an explicit timezone offset (or Z)."""
+    clean = require_single_line(raw, "--reset-at")
+    normalized = clean[:-1] + "+00:00" if clean.endswith("Z") else clean
+    parsed = dt.datetime.fromisoformat(normalized)
+    if parsed.tzinfo is None:
+        raise ValueError("--reset-at requires a timezone offset (e.g. 2026-12-25T14:00:00+07:00 or Z)")
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def read_reset_at(run_dir: pathlib.Path) -> str | None:
+    path = run_dir / "HANDOFF.md"
+    if not path.is_file():
+        return None
+    try:
+        match = RESET_AT_RE.search(path.read_text(encoding="utf-8", errors="replace")[:4096])
+    except OSError:
+        return None
+    return match.group(1).strip() if match else None
+
+
+def is_reset_due(reset_at: str | None, now: dt.datetime | None = None) -> bool:
+    if not reset_at:
+        return True
+    target = parse_reset_at(reset_at)
+    current = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
+    return current >= target
+
+
 def render_handoff(
     run_dir: pathlib.Path,
     fields: dict[str, str],
@@ -47,6 +77,7 @@ def render_handoff(
     reason: str = "",
     gotchas: Iterable[str] = (),
     paused: bool = False,
+    reset_at: str = "",
 ) -> str:
     """Render a short, scannable HANDOFF.md (target <~500 tokens)."""
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
@@ -94,13 +125,23 @@ def render_handoff(
     skill_ops = pathlib.Path(__file__).resolve().with_name("card-ops.py")
     resume_lines = []
     if paused:
-        resume_lines.append(f'python3 -B "{skill_ops}" --compact handoff "{run_dir}" --resume')
+        flag = " --resume --if-ready" if reset_at else " --resume"
+        resume_lines.append(f'python3 -B "{skill_ops}" --compact handoff "{run_dir}"{flag}')
     resume_lines.append(f'python3 -B "{skill_ops}" --compact brief "{run_dir}"')
 
+    header_meta = (
+        f"Updated: `{now}` · Mode: `{fields.get('mode', '?')}` · "
+        f"Profile: `{fields.get('review profile', '?')}` · "
+        f"Gate B gen: `{fields.get('gate b settle gen', '?')}`"
+    )
     sections = [
         f"# Handoff — {slug}",
         "",
-        f"Updated: `{now}` · Mode: `{fields.get('mode', '?')}` · Profile: `{fields.get('review profile', '?')}` · Gate B gen: `{fields.get('gate b settle gen', '?')}`",
+        header_meta,
+    ]
+    if reset_at:
+        sections.append(f"Reset at: `{reset_at}`")
+    sections.extend([
         "",
         "## Done",
         *done_lines,
@@ -119,7 +160,7 @@ def render_handoff(
         *resume_lines,
         "```",
         "",
-    ]
+    ])
     return "\n".join(sections)
 
 
@@ -132,10 +173,14 @@ def write_handoff(
     reason: str = "",
     gotchas: Iterable[str] = (),
     paused: bool = False,
+    reset_at: str = "",
 ) -> pathlib.Path:
     """Atomically write HANDOFF.md inside run_dir."""
     path = run_dir / "HANDOFF.md"
     clean_reason = _sanitize_reason(reason) if reason else ""
+    clean_reset = ""
+    if reset_at:
+        clean_reset = parse_reset_at(reset_at).replace(microsecond=0).isoformat()
     text = render_handoff(
         run_dir,
         fields,
@@ -144,6 +189,7 @@ def write_handoff(
         reason=clean_reason,
         gotchas=gotchas,
         paused=paused,
+        reset_at=clean_reset,
     )
     write_text_atomic(path, text)
     return path

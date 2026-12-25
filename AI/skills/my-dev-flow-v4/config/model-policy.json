@@ -12,15 +12,17 @@
     "db-design-review": ["advanced", "high"],
     "adversarial": ["advanced", "high"],
     "lens-security": ["advanced", "high"],
+    "fix-tests": ["economy", "low"],
+    "test-lite": ["economy", "low"],
     "smoke": ["economy", "low"],
     "merge": ["economy", "low"]
   },
   "simple_evidence_tokens": {
-    "default": 2000, "build": 4000, "fix-tests": 1500, "fix-review": 1500,
-    "smoke": 1000, "merge": 500
+    "default": 1500, "build": 3000, "fix-tests": 1200, "fix-review": 1200,
+    "smoke": 800, "merge": 500
   },
   "initial_evidence_tokens": {
-    "default": 6000, "skim": 2000, "build": 8000, "fix-tests": 4000,
-    "fix-review": 4000, "smoke": 2000, "merge": 1000
+    "default": 5000, "skim": 1500, "build": 6000, "fix-tests": 3000,
+    "fix-review": 3000, "smoke": 1500, "merge": 800
   }
 }

@@ -345,6 +345,8 @@ def cmd_seed(args: argparse.Namespace) -> dict:
         if args.token_budget < 1:
             raise SystemExit("Use a positive --token-budget")
         lines = set_field(lines, "Token budget", str(args.token_budget))
+    if args.no_quota_check:
+        lines = set_field(lines, "Quota check", "off")
     if micro:
         lines = update_author_families(lines, args.author_family, None)
         lines = add_note_token(lines, "grill-skip")
@@ -1195,16 +1197,35 @@ def cmd_brief(args):
     return {"ok": True, **memory, "action": "brief", "slug": fields.get("slug"), "status": fields.get("status"),
             "last": fields.get("last stage"), "generation": fields.get("gate b settle gen"),
             "verify": fields.get("last verify"), "revision": fields.get("last verify revision"),
+            "quota_check": quota_check_enabled(fields),
+            "model_recheck": fields.get("model recheck") or "none",
             "active": sorted(active_workers(fields)), "failures": [
                 f"{name}/{item.get('id')}" for name, item in card_json_object(fields, "open failures").items()
             ][:8], "route": route}
 
 
 def cmd_handoff(args: argparse.Namespace) -> dict:
-    from _handoff import DEFAULT_PAUSE_REASON, _sanitize_reason, write_handoff
+    from _handoff import (
+        DEFAULT_PAUSE_REASON,
+        _sanitize_reason,
+        is_reset_due,
+        parse_reset_at,
+        read_reset_at,
+        write_handoff,
+    )
 
     if args.pause and args.resume:
         raise SystemExit("Use either --pause or --resume, not both")
+    if args.if_ready and not args.resume:
+        raise SystemExit("--if-ready requires --resume")
+    if args.reset_at and args.resume:
+        raise SystemExit("Use --reset-at when writing or pausing a handoff, not with --resume")
+    reset_at = ""
+    if args.reset_at:
+        try:
+            reset_at = parse_reset_at(args.reset_at).replace(microsecond=0).isoformat()
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     card, lines = load_card(args.run_dir)
     fields, _ = parse_card("\n".join(lines))
     status = fields.get("status", "").lower()
@@ -1220,13 +1241,30 @@ def cmd_handoff(args: argparse.Namespace) -> dict:
     if args.pause:
         lines = set_field(lines, "Status", "paused", section="## Core")
         lines = add_note_token(lines, f"waiting — {reason}")
-        lines = append_run_log(lines, f"handoff paused — {reason}")
+        if "quota" in reason.lower():
+            lines = set_field(lines, "Model recheck", "required")
+        log_line = f"handoff paused — {reason}" + (f" (reset {reset_at})" if reset_at else "")
+        lines = append_run_log(lines, log_line)
         write_lines(card, lines)
         fields, _ = parse_card("\n".join(lines))
         has_waiting = True
     elif args.resume:
         if status == "paused" and (pending_arm or not has_waiting):
             raise SystemExit("Run is paused for another reason (no waiting handoff note or pending async arm); resolve that pause directly")
+        recorded_reset = read_reset_at(args.run_dir)
+        if args.if_ready:
+            try:
+                due = is_reset_due(recorded_reset)
+            except ValueError as exc:
+                raise SystemExit(f"Invalid Reset at in HANDOFF.md: {exc}") from exc
+            if not due:
+                return {
+                    "ok": True,
+                    "action": "handoff-wait",
+                    "ready": False,
+                    "reset_at": recorded_reset,
+                    "status": fields.get("status"),
+                }
         lines = remove_notes_matching(lines, "waiting —")
         lines = remove_notes_matching(lines, "waiting -")
         if status == "paused":
@@ -1236,7 +1274,7 @@ def cmd_handoff(args: argparse.Namespace) -> dict:
         fields, _ = parse_card("\n".join(lines))
     route = load_router().evaluate(args.run_dir)
     if args.resume:
-        return {"ok": True, "action": "handoff-resume", "status": fields.get("status"), "route": route}
+        return {"ok": True, "action": "handoff-resume", "ready": True, "status": fields.get("status"), "route": route}
     resumable_pause = bool(args.pause or (fields.get("status", "").lower() == "paused" and has_waiting and not pending_arm))
     handoff_path = write_handoff(
         args.run_dir,
@@ -1246,6 +1284,7 @@ def cmd_handoff(args: argparse.Namespace) -> dict:
         reason=reason,
         gotchas=args.gotcha,
         paused=resumable_pause,
+        reset_at=reset_at,
     )
     return {
         "ok": True,
@@ -1254,6 +1293,7 @@ def cmd_handoff(args: argparse.Namespace) -> dict:
         "status": fields.get("status"),
         "paused": bool(args.pause),
         "reason": reason or None,
+        "reset_at": reset_at or None,
         "next": route.get("next"),
     }
 
@@ -1263,6 +1303,22 @@ def cmd_migrate(args):
         return _migration.migrate(args, load_router())
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise SystemExit(f"Cannot migrate card: {exc}") from exc
+
+
+def quota_check_enabled(fields: dict[str, str]) -> bool:
+    return (fields.get("quota check") or "on").strip().lower() != "off"
+
+
+def cmd_quota_check(args: argparse.Namespace) -> dict:
+    if args.on and args.off:
+        raise SystemExit("Use either --on or --off, not both")
+    card, lines = load_card(args.run_dir)
+    if args.on or args.off:
+        value = "on" if args.on else "off"
+        lines = set_field(lines, "Quota check", value)
+        write_lines(card, lines)
+    enabled = (get_field(lines, "Quota check") or "on").strip().lower() != "off"
+    return {"ok": True, "action": "quota-check", "enabled": enabled}
 
 
 def cmd_budget(args):
@@ -2235,11 +2291,14 @@ def cmd_model_plan(args: argparse.Namespace) -> dict:
     if args.reuse_inventory:
         if args.inventory is not None or cache.is_symlink() or not cache.is_file():
             raise SystemExit("Reuse requires a previously saved run inventory and no --inventory")
+        if (fields.get("model recheck") or "").strip().lower() == "required":
+            raise SystemExit("Quota pause requires a fresh model-plan --inventory before reusing the cached catalog")
         args.inventory = str(cache)
     if args.inventory is None:
-        if args.same_family_quote or args.strict or args.policy:
-            raise SystemExit("Provide --inventory to change the model plan")
+        if args.same_family_quote or args.strict or args.policy or args.exclude:
+            raise SystemExit("Provide --inventory or --reuse-inventory to change the model plan")
         return {"ok": True, "action": "model-plan", "plan": card_json_object(fields, "model plan"),
+                "quota_check": quota_check_enabled(fields),
                 "blocker": model_plan_error(args.run_dir, fields, stage)}
     if args.policy and (args.strict or not args.same_family_quote):
         raise SystemExit("Explicit fallback policy requires --same-family-quote")
@@ -2256,6 +2315,16 @@ def cmd_model_plan(args: argparse.Namespace) -> dict:
         raw = sys.stdin.read() if args.inventory == "-" else pathlib.Path(args.inventory).read_text(encoding="utf-8")
         supplied = json.loads(raw)
         inventory = inventory_rows(supplied)
+        new_excluded = {item.strip() for item in args.exclude if item.strip()}
+        prior_excluded = set(parse_csv_tokens(fields.get("excluded models", ""))) if args.reuse_inventory else set()
+        excluded = prior_excluded | new_excluded
+        if excluded:
+            inventory = [
+                row for row in inventory
+                if row["model"] not in excluded and f"{row['runtime']}/{row['model']}" not in excluded
+            ]
+            if not inventory:
+                raise ValueError("All available models are excluded or unavailable — pause for quota reset")
         history = {}
         if args.history or fields.get("micro plan"):
             runs, _ = _stats.recent(args.run_dir.parent, exclude=args.run_dir)
@@ -2298,11 +2367,20 @@ def cmd_model_plan(args: argparse.Namespace) -> dict:
     lines = set_field(lines, "Model plan", json.dumps(plan, separators=(",", ":")))
     lines = set_field(lines, "Review policy", policy)
     lines = set_field(lines, "Same family approval", approval)
-    lines = append_run_log(lines, "Model pairs preflighted" + (
-        f" · same-family consent: {json.dumps(approval)}" if args.same_family_quote else ""
-    ))
+    lines = set_field(lines, "Excluded models", join_csv_tokens(sorted(excluded)))
+    if not args.reuse_inventory:
+        lines = set_field(lines, "Model recheck", "none")
+    note_parts = ["Model pairs preflighted"]
+    if excluded:
+        note_parts.append(f"excluded: {', '.join(sorted(excluded))}")
+    if args.same_family_quote:
+        note_parts.append(f"same-family consent: {json.dumps(approval)}")
+    lines = append_run_log(lines, " · ".join(note_parts))
     write_lines(card, lines)
-    return {"ok": True, "action": "model-plan", "plan": plan}
+    result = {"ok": True, "action": "model-plan", "plan": plan, "quota_check": quota_check_enabled(fields)}
+    if excluded:
+        result["excluded"] = sorted(excluded)
+    return result
 
 
 def current_model_assignment(fields: dict[str, str], stage: str) -> tuple[str | None, str | None]:
@@ -2775,6 +2853,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("run_dir", type=pathlib.Path)
     s.add_argument("--slug", required=True)
     s.add_argument("--token-budget", type=int)
+    s.add_argument("--no-quota-check", action="store_true", help="Disable the default 5h/quota pause check for this run")
     migrate = sub.add_parser("migrate", help="Preview a supported v4 revision transition")
     migrate.add_argument("run_dir", type=pathlib.Path)
     migrate.add_argument("--apply", action="store_true")
@@ -2784,6 +2863,11 @@ def build_parser() -> argparse.ArgumentParser:
     budget.add_argument("run_dir", type=pathlib.Path)
     budget.add_argument("--tokens", type=int)
     budget.set_defaults(func=cmd_budget)
+    qc = sub.add_parser("quota-check", help="Inspect or toggle the default-on 5h/quota check")
+    qc.add_argument("run_dir", type=pathlib.Path)
+    qc.add_argument("--on", action="store_true", help="Enable the 5h/quota check")
+    qc.add_argument("--off", action="store_true", help="Disable the 5h/quota check")
+    qc.set_defaults(func=cmd_quota_check)
     s.add_argument("--mode", required=True, choices=("auto", "micro", "simple", "full"))
     s.add_argument("--file", action="append", default=[])
     s.add_argument("--before")
@@ -2957,9 +3041,11 @@ def build_parser() -> argparse.ArgumentParser:
     ho = sub.add_parser("handoff", help="Write compact HANDOFF.md for session switches or quota pauses")
     ho.add_argument("run_dir", type=pathlib.Path)
     ho.add_argument("--reason", default="", help="Pause or handoff reason (default with --pause: quota-reset)")
+    ho.add_argument("--reset-at", default="", help="Expected ISO-8601 quota reset time with timezone offset")
     ho.add_argument("--gotcha", action="append", default=[], help="Short gotcha line to preserve (repeatable)")
     ho.add_argument("--pause", action="store_true", help="Pause run with waiting — <reason> note")
     ho.add_argument("--resume", action="store_true", help="Clear waiting pause note and restore running status")
+    ho.add_argument("--if-ready", action="store_true", help="With --resume, stay paused until Reset at has passed")
     ho.set_defaults(func=cmd_handoff)
 
     retro = sub.add_parser("retro", help="Refresh the retrospective for a closed run")
@@ -3053,6 +3139,7 @@ def build_parser() -> argparse.ArgumentParser:
     models.add_argument("run_dir", type=pathlib.Path)
     models.add_argument("--reuse-inventory", action="store_true", help="Reuse this run's confirmed unchanged catalog")
     models.add_argument("--inventory", help="JSON array of launchable models, or - for standard input")
+    models.add_argument("--exclude", action="append", default=[], help="Exclude an unavailable/exhausted model ID or runtime/model (repeatable)")
     models.add_argument("--policy", choices=("balanced", "economy"), help="Explicit local fallback policy")
     policy = models.add_mutually_exclusive_group()
     policy.add_argument("--same-family-quote", help="User instruction consenting to eligible local same-family review")
