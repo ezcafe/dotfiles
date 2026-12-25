@@ -1197,7 +1197,7 @@ def immediate_prompt_ready(route: dict[str, Any]) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_dir", type=pathlib.Path, help="Path to .my-docs/workflow/<slug>")
+    parser.add_argument("run_dir", type=pathlib.Path, help="Path to .my-docs/workflow/v4/<slug>")
     parser.add_argument(
         "--validate",
         action="store_true",

@@ -14,7 +14,7 @@ One lead owns Build and Verify. Use [optional UI, backend and DB specialists](re
 
 Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md).
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle; never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle; never write parent-only `00-run.md` fields. Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry).
 
 ## Iron law & diff discipline
 
@@ -22,7 +22,7 @@ Adapted from [obra TDD](https://github.com/obra/superpowers/blob/main/skills/tes
 NO PRODUCTION CODE FOR NON-TRIVIAL BEHAVIOR WITHOUT A FAILING TEST FIRST
 ```
 
-Red → verify fail → minimal Green → verify pass → Refactor for behavior/non-trivial code (delete code written before its failing test). Trivial wiring/copy/config/deletions verify via existing tests + `Verify`. Reuse existing helpers/stdlib per `03-design.md`, keep blast radius within `Owned files`, preserve trust-boundary validation/error handling/security/a11y, mark deliberate limits `shortcut: <limit>, <when to upgrade>`, and report `Skipped / Risks`.
+Red → verify fail → minimal Green → verify pass → Refactor for behavior/non-trivial code (delete code written before its failing test). Follow [testing.md](../my-dev-flow-v4/references/testing.md): prefer component tests and lightweight in-memory fakes, derive expectations from requirements/docs (flag ambiguity), and **never modify application code merely to make generated tests pass** (check the test first; report potential app bugs without fixing unless approved). Trivial wiring/copy/config/deletions verify via existing tests + `Verify`. Reuse existing helpers/stdlib per `03-design.md`, keep blast radius within `Owned files`, preserve trust-boundary validation/error handling/security/a11y, mark deliberate limits `shortcut: <limit>, <when to upgrade>`, and report `Skipped / Risks`.
 
 Before Verify, inspect the cumulative diff against the original build baseline, including staged, unstaged, and untracked changes. For solo work, capture the starting state of the affected paths before editing. Each draft hunk should implement or verify a requirement, preserve an affected contract, or remove code made unused by this change. Remove unrelated draft edits within your scope, preserve pre-existing work, and escalate out-of-scope edits through the existing handoff.
 

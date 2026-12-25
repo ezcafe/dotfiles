@@ -18,7 +18,7 @@ For UI changes, apply [UI design and verification](03-design.md#ui-design-and-ve
 ## Assumptions & risk
 
 - Log reversible defaults inline as `[assumed — reversible]`; escalate low-confidence or irreversible choices via Grill.
-- **Test seam:** Public interface and mockable external boundary (if any).
+- **Test seam:** Public interface and external boundary double (prefer component test + in-memory fake over mocks; see [testing.md](../references/testing.md)).
 - **Verify:** Named case or command in `04-tasks.md` covering the success example.
 - For material workload changes, use the [scaling check](03-design.md#scaling-check). One line is enough when the workload, likely bottleneck, and check are clear.
 

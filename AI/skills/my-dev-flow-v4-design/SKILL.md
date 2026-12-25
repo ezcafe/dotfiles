@@ -1,8 +1,8 @@
 ---
 name: my-dev-flow-v4-design
 description: >-
-  Runs ideation, Gate A, skim, analyze, grill, design, design-phase, and
-  design-update and TDD plan repair in an isolated subagent. Use for my-dev-flow-v4-design.
+  Runs ideation, Gate A, skim, analyze, grill, design, design-phase,
+  design-update, and TDD plan repair in an isolated subagent. Use for my-dev-flow-v4-design.
 metadata:
   version: "4.2"
   spec: "https://agentskills.io"
@@ -10,7 +10,7 @@ metadata:
 
 # my-dev-flow-v4-design
 
-**Mode:** Orchestrated subagents open only `stages/<id>.md` (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle, never ask user directly (Parent-relay), and never write parent-only `00-run.md` fields (return `proposed Has`, `Has flip detected`, `candidate …`). Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry) + [Turn loop](../my-dev-flow-v4/SKILL.md#turn-loop).
+**Mode:** Orchestrated subagents open `stages/<id>.md` and its required references (do **not** open `my-dev-flow-v4/SKILL.md`); stop after the assigned stage or explicit bundle, never ask user directly (Parent-relay), and never write parent-only `00-run.md` fields (return `proposed Has`, `Has flip detected`, `candidate …`). Solo entry: [hitl.md](../my-dev-flow-v4/references/hitl.md#solo-subflow-entry) + [Turn loop](../my-dev-flow-v4/SKILL.md#turn-loop).
 
 ## Prerequisites
 

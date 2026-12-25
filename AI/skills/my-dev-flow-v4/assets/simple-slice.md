@@ -43,7 +43,7 @@ Preserved behavior, test seam, risk and Verify case T1.
 
 ## 04-tasks.md
 
-D1 from design. One row per required case. Observe Red before Green. Use independent expected values and mock only external boundaries.
+D1 from design. One row per required case. Observe Red before Green. Follow [testing.md](../references/testing.md): use spec-derived expected values, keep internals real, and prefer lightweight in-memory fakes over mocks at external boundaries.
 
 ## Vertical slices
 

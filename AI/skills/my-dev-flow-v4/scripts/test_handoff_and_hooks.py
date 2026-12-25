@@ -261,6 +261,86 @@ class HandoffAndHooksTests(unittest.TestCase):
         )
         self.assertEqual(invalid_proc.returncode, 0)
 
+    def test_hook_guard_deny_patterns(self):
+        # Direct helper checks for test-only tasks (src/**) and locked approved tests (tests/**/*.py).
+        self.assertIn(
+            "denied path pattern",
+            hook_guard.check_edit(str(self.root / "src/app.py"), run_dir=self.run_dir, deny_patterns=["src/**"]),
+        )
+        self.assertIn(
+            "denied path pattern",
+            hook_guard.check_edit(str(self.root / "src/nested/mod.py"), cwd=self.root, deny_patterns=["src/**"]),
+        )
+        self.assertIsNone(
+            hook_guard.check_edit(str(self.root / "tests/test_app.py"), cwd=self.root, deny_patterns=["src/**"]),
+        )
+        self.assertIn(
+            "denied path pattern",
+            hook_guard.check_edit(
+                str(self.root / "tests/test_app.py"), cwd=self.root, deny_patterns=["tests/**/*.py"]
+            ),
+        )
+        self.assertIsNone(
+            hook_guard.check_edit(
+                str(self.root / "src/app.py"), cwd=self.root, deny_patterns=["tests/**/*.py"]
+            ),
+        )
+
+        # CLI env var contract (V4_DENY_PATHS) works without --role subagent.
+        env = dict(os.environ, V4_RUN_DIR=str(self.run_dir), V4_DENY_PATHS="src/**,tests/approved/")
+        blocked = subprocess.run(
+            [sys.executable, "-B", str(HOOK_PATH)],
+            input=json.dumps({"tool_input": {"file_path": str(self.root / "src/app.py")}}),
+            text=True, capture_output=True, env=env,
+        )
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn("denied path pattern", blocked.stderr)
+
+        allowed = subprocess.run(
+            [sys.executable, "-B", str(HOOK_PATH)],
+            input=json.dumps({"tool_input": {"file_path": str(self.root / "tests/test_new.py")}}),
+            text=True, capture_output=True, env=env,
+        )
+        self.assertEqual(allowed.returncode, 0)
+
+        # Repeatable --deny flag blocks approved test directories.
+        flag_blocked = subprocess.run(
+            [sys.executable, "-B", str(HOOK_PATH), "--run-dir", str(self.run_dir), "--deny", "tests/approved/"],
+            input=json.dumps({"tool_input": {"file_path": str(self.root / "tests/approved/test_order.py")}}),
+            text=True, capture_output=True,
+        )
+        self.assertEqual(flag_blocked.returncode, 2)
+        self.assertIn("denied path pattern", flag_blocked.stderr)
+
+        # Without --run-dir, invoking from a subdirectory still resolves deny patterns from the Git root.
+        subdir = self.root / "docs"
+        subdir_blocked = subprocess.run(
+            [sys.executable, "-B", str(HOOK_PATH), "--deny", "src/**"],
+            input=json.dumps({"tool_input": {"file_path": str(self.root / "src/app.py")}}),
+            text=True, capture_output=True, cwd=str(subdir),
+        )
+        self.assertEqual(subdir_blocked.returncode, 2)
+        self.assertIn("denied path pattern", subdir_blocked.stderr)
+
+        # Invoking from outside the repo on an absolute repo path still applies --deny.
+        with tempfile.TemporaryDirectory() as outside:
+            outside_blocked = subprocess.run(
+                [sys.executable, "-B", str(HOOK_PATH), "--deny", "src/**"],
+                input=json.dumps({"tool_input": {"file_path": str(self.root / "src/app.py")}}),
+                text=True, capture_output=True, cwd=outside,
+            )
+            self.assertEqual(outside_blocked.returncode, 2)
+            self.assertIn("denied path pattern", outside_blocked.stderr)
+
+        # Symlink inside an allowed directory pointing into a denied directory is blocked.
+        sneaky_link = self.root / "tests/link_to_app.py"
+        sneaky_link.parent.mkdir(parents=True, exist_ok=True)
+        sneaky_link.symlink_to(self.root / "src/app.py")
+        self.assertIn(
+            "denied path pattern",
+            hook_guard.check_edit(str(sneaky_link), cwd=self.root, deny_patterns=["src/**"]),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

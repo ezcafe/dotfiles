@@ -58,8 +58,8 @@ For a small change following an established pattern, one or two lines in the rec
 
 ## Test seams & boundaries
 
-- **Public seams (deep modules):** Entry interfaces where callers and TDD tests enter.
-- **External boundaries (mockable) vs. real internals:** Mock only external APIs/clock/randomness/I/O; keep internal collaborators real.
+- **Public seams (deep modules):** Entry interfaces where callers and TDD tests enter. Default to component tests for business scenarios; keep isolated unit tests for algorithms, extension methods, and low-dependency rules ([testing.md](../references/testing.md)).
+- **External boundaries (mockable) vs. real internals:** Keep internal collaborators real. Replace only external APIs/DB/payment/clock/randomness/I/O, preferring lightweight in-memory fakes (e.g., `InMemoryOrderRepository`) over mocks and call-count checks. Derive expected outcomes from requirements/docs and flag any ambiguity.
 - **Trust boundaries & attack-class check** *(required if `Has API`/`DB`/`auth` = `yes`)*: map each untrusted entry point → server-side authn/authz owner → validated sink (DB/shell/URL/LLM tool), checking absent controls, parser/wildcard/URL mismatches, and AI/supply-chain surfaces.
 
 ## Never-cut floor

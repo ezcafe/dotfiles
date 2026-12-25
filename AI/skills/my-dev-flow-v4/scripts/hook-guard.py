@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 from _card_lib import card_json_object, parse_card, split_tokens_preserve_case
@@ -49,17 +50,50 @@ def _extract_path_from_stdin() -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _matches_owned(rel_posix: str, owned_patterns: list[str]) -> bool:
-    for pattern in owned_patterns:
-        norm = pattern.strip().replace("\\", "/").lstrip("./")
-        if not norm:
-            continue
-        if norm.endswith("/"):
-            if rel_posix.startswith(norm) or rel_posix == norm.rstrip("/"):
-                return True
-        elif fnmatch.fnmatch(rel_posix, norm) or rel_posix == norm:
+def _matches_pattern(rel_posix: str, pattern: str) -> bool:
+    norm = pattern.strip().replace("\\", "/").lstrip("./")
+    if not norm:
+        return False
+    if norm.endswith("/"):
+        return rel_posix.startswith(norm) or rel_posix == norm.rstrip("/")
+    if fnmatch.fnmatch(rel_posix, norm) or rel_posix == norm:
+        return True
+    if "**/" in norm:
+        collapsed = norm.replace("**/", "")
+        if fnmatch.fnmatch(rel_posix, collapsed) or rel_posix == collapsed:
             return True
     return False
+
+
+def _matches_owned(rel_posix: str, owned_patterns: list[str]) -> bool:
+    return any(_matches_pattern(rel_posix, pattern) for pattern in owned_patterns)
+
+
+def _split_patterns(raw_values: list[str] | None) -> list[str]:
+    patterns: list[str] = []
+    for raw in raw_values or ():
+        for part in raw.split(","):
+            norm = part.strip()
+            if norm:
+                patterns.append(norm)
+    return patterns
+
+
+def _git_root(start: pathlib.Path) -> pathlib.Path | None:
+    target = start if start.is_dir() else start.parent
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return pathlib.Path(proc.stdout.strip()).resolve()
 
 
 def check_edit(
@@ -68,6 +102,7 @@ def check_edit(
     run_dir: pathlib.Path | None = None,
     role: str = "parent",
     cwd: pathlib.Path | None = None,
+    deny_patterns: list[str] | None = None,
 ) -> str | None:
     """Return a terse block reason if the edit violates a guard, else None."""
     base = cwd or pathlib.Path.cwd()
@@ -75,17 +110,39 @@ def check_edit(
     resolved_target = (raw_target if raw_target.is_absolute() else (base / raw_target)).resolve()
     if _is_secret_env(raw_target) or _is_secret_env(resolved_target):
         return f"Blocked: refusing to touch secret env file '{resolved_target.name if _is_secret_env(resolved_target) else raw_target.name}'."
-    if role != "subagent" or run_dir is None:
+    repo_root = base.resolve()
+    fields: dict[str, str] | None = None
+    has_worktree = False
+    if run_dir is not None:
+        card_path = run_dir / "00-run.md"
+        if card_path.is_file():
+            try:
+                fields, _ = parse_card(card_path.read_text(encoding="utf-8"))
+            except OSError:
+                fields = None
+    if fields is not None:
+        binding = card_json_object(fields, "run binding")
+        if binding.get("worktree"):
+            repo_root = pathlib.Path(binding["worktree"]).resolve()
+            has_worktree = True
+    denies = _split_patterns(deny_patterns)
+    if denies:
+        deny_root = repo_root if has_worktree else (_git_root(base) or repo_root)
+        try:
+            deny_rel = resolved_target.relative_to(deny_root).as_posix()
+        except ValueError:
+            deny_rel = None
+        if deny_rel is None and not has_worktree:
+            target_root = _git_root(resolved_target)
+            if target_root is not None:
+                try:
+                    deny_rel = resolved_target.relative_to(target_root).as_posix()
+                except ValueError:
+                    deny_rel = None
+        if deny_rel is not None and any(_matches_pattern(deny_rel, pattern) for pattern in denies):
+            return f"Blocked: '{deny_rel}' matches denied path pattern."
+    if role != "subagent" or run_dir is None or fields is None:
         return None
-    card_path = run_dir / "00-run.md"
-    if not card_path.is_file():
-        return None
-    try:
-        fields, _ = parse_card(card_path.read_text(encoding="utf-8"))
-    except OSError:
-        return None
-    binding = card_json_object(fields, "run binding")
-    repo_root = pathlib.Path(binding["worktree"]).resolve() if binding.get("worktree") else base.resolve()
     resolved_run = run_dir.resolve()
 
     if resolved_target == (resolved_run / "00-run.md"):
@@ -111,6 +168,12 @@ def main() -> int:
     parser.add_argument("--run-dir", type=pathlib.Path, default=None)
     parser.add_argument("--path", default=None, help="Target path (defaults to hook JSON on stdin)")
     parser.add_argument("--role", choices=("parent", "subagent"), default=None)
+    parser.add_argument(
+        "--deny",
+        action="append",
+        default=[],
+        help="Glob pattern (repo-relative, repeatable or comma-separated) to block edits to.",
+    )
     args = parser.parse_args()
 
     raw_path = args.path or _extract_path_from_stdin()
@@ -121,7 +184,9 @@ def main() -> int:
     role = args.role or os.environ.get("V4_HOOK_ROLE", "parent").strip().lower()
     if role not in {"parent", "subagent"}:
         role = "parent"
-    reason = check_edit(raw_path, run_dir=run_dir, role=role)
+    env_deny = os.environ.get("V4_DENY_PATHS", "").strip()
+    deny_patterns = [*args.deny, *([env_deny] if env_deny else [])]
+    reason = check_edit(raw_path, run_dir=run_dir, role=role, deny_patterns=deny_patterns)
     if reason:
         print(reason, file=sys.stderr)
         return 2

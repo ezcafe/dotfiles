@@ -5,6 +5,7 @@
 | Design-tree frontier grilling | [mattpocock/grill-me](https://github.com/mattpocock/skills/tree/main/skills/productivity/grill-me) | [grill.md](grill.md): codebase facts first, dependency tree, frontier rounds with `➡️` |
 | Brainstorm hard-gate | [obra/brainstorming](https://github.com/obra/superpowers/blob/main/skills/brainstorming/SKILL.md) | [brainstorm.md](brainstorm.md): block design until `ideation-confirmed` / `ideation-skip` |
 | TDD iron law | [obra/tdd](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md) | `my-dev-flow-v4-code`: Red → verify fail → minimal Green → refactor |
+| Purpose-driven testing & fakes | [testing.md](testing.md) | Component focus, in-memory fakes, spec-derived expectations, pruning rule, mutation testing, and `--deny` enforcement |
 | APEX step loading | [Melvynx/aiblueprint](https://github.com/Melvynx/aiblueprint) | [SKILL.md — Turn loop](../SKILL.md#turn-loop): 2–4 files/turn |
 | Multi-axis review | [addyosmani/code-review](https://github.com/addyosmani/agent-skills/blob/main/skills/code-review-and-quality/SKILL.md) | `my-dev-flow-v4-review`: correctness, readability, architecture, security, perf |
 | Structural ambition | [thermo-nuclear](https://raw.githubusercontent.com/cursor/plugins/main/cursor-team-kit/skills/thermo-nuclear-code-quality-review/SKILL.md) | Delete unnecessary abstractions during review |

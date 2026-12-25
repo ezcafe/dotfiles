@@ -63,7 +63,7 @@ If `ready` is `false`, stay paused until `reset_at`. Once resumed, read `HANDOFF
 
 ### Optional client hooks
 
-To enforce hard rules outside prompt text with zero tokens on passing edits, wire `scripts/hook-guard.py` as a `PreToolUse` hook (exits `0` silently on pass; prints one line to stderr and exits `2` on block). It always blocks secret `.env*` paths and symlinks pointing to them (allowing `.env.example`/`.sample`/`.template`/`.dist`). When `V4_HOOK_ROLE=subagent` and `V4_RUN_DIR` points to the active run, it also blocks direct edits to `00-run.md` and edits outside `Owned files`. It checks file-tool paths only and does not parse `Bash` commands.
+To enforce hard rules outside prompt text with zero tokens on passing edits, wire `scripts/hook-guard.py` as a `PreToolUse` hook (exits `0` silently on pass; prints one line to stderr and exits `2` on block). It always blocks secret `.env*` paths and symlinks pointing to them (allowing `.env.example`/`.sample`/`.template`/`.dist`). When `V4_HOOK_ROLE=subagent` and `V4_RUN_DIR` points to the active run, it also blocks direct edits to `00-run.md` and edits outside `Owned files`. Use `--deny <glob>` (repeatable) or `V4_DENY_PATHS=src/**` to block application edits during test-only tasks or lock approved tests during pass-two implementation ([testing.md](testing.md#mechanical-enforcement)). It checks file-tool paths only and does not parse `Bash` commands.
 
 ```json
 {"hooks":{"PreToolUse":[{"matcher":"Edit|Write|MultiEdit|Read","command":"python3 -B AI/skills/my-dev-flow-v4/scripts/hook-guard.py"}]}}
@@ -78,7 +78,7 @@ To enforce hard rules outside prompt text with zero tokens on passing edits, wir
 
 - [Local preferences, context reuse, compact checks and usage](efficiency.md)
 
-- **Routing & contracts:** [routing.md](routing.md) · [spawn-contract.md](spawn-contract.md) · [models.md](models.md) · [stages.md](stages.md) · [hitl.md](hitl.md) · [gate-b.md](gate-b.md) · [gate-c.md](gate-c.md) · [verify.md](verify.md) · [verify-details.md](verify-details.md) · [inline-build-recovery.md](inline-build-recovery.md) · [lenses.md](lenses.md) · [design-backloop.md](design-backloop.md) · [brainstorm.md](brainstorm.md) · [grill.md](grill.md) · [results.md](results.md)
+- **Routing & contracts:** [routing.md](routing.md) · [dispatch.md](dispatch.md) · [spawn-contract.md](spawn-contract.md) · [models.md](models.md) · [stages.md](stages.md) · [micro.md](micro.md) · [hitl.md](hitl.md) · [gate-b.md](gate-b.md) · [gate-c.md](gate-c.md) · [verify.md](verify.md) · [verify-details.md](verify-details.md) · [testing.md](testing.md) · [evidence-loading.md](evidence-loading.md) · [context-graph.md](context-graph.md) · [project-memory.md](project-memory.md) · [inline-build-recovery.md](inline-build-recovery.md) · [lenses.md](lenses.md) · [design-backloop.md](design-backloop.md) · [brainstorm.md](brainstorm.md) · [grill.md](grill.md) · [results.md](results.md)
 - **Human guides & templates:** [examples/INDEX.md](examples/INDEX.md) · [references.md](references.md) · [assets/INDEX.md](../assets/INDEX.md)
 
 ## Revision migration

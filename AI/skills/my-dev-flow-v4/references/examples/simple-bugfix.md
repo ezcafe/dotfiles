@@ -3,8 +3,8 @@
 **Scenario:** Fixing a small calculation bug in an existing helper with no UI, API, DB, or auth changes.
 
 1. **Step 0 (`parent-inline`):**
-   - Classify as `Mode: simple`, `Review profile: lite`, `Has UI / API / DB / auth/PII/schema: no | no | no | no`, `Gate B settle gen: 0`.
-   - Create `.my-docs/workflow/20261215-fix-tax-rounding/00-run.md` only (do **not** pre-create `01-idea.md`, `02b-grill.md`, or `03-design.md`).
+   - Classify as `Mode: simple`, `Review profile: lite`, `Has UI / API / DB / auth/PII/schema: no | no | no | no`, `Gate B settle gen: 0`, `Run endpoint: delivery` (omitting `Run endpoint` defaults to local completion in v4.2).
+   - Create `.my-docs/workflow/v4/20261215-fix-tax-rounding/00-run.md` only (do **not** pre-create `01-idea.md`, `02b-grill.md`, or `03-design.md`).
    - Because the request (`"round tax half-up at 2 decimals"`) is already clear, Step 0 records `Notes: ideation-confirmed` + `Provenance: ideation-confirmed — user: "round tax half-up at 2 decimals"` immediately—no unnecessary confirmation round-trip.
 2. **Design and design verification:**
    - Parent derives `Next: design-phase` via [SKILL.md — Turn loop](../../SKILL.md#turn-loop) (allowed on cold start by [grill.md](../grill.md)). *(If the prompt had been ambiguous, `Next` would have been `ideation` first.)*

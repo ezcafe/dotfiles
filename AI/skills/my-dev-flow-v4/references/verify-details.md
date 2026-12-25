@@ -34,7 +34,7 @@ For an unexpected failure in Build, `fix-tests`, or a Verify retry, append a row
 
 1. Capture the failing command, observed failure, and minimal reproduction. Classify as regression, pre-existing, environment/tooling, or undetermined.
 2. State one hypothesis and run the smallest diagnostic that can confirm or disprove it.
-3. Fix the supported cause within scope, then rerun the failing check and stage Verify (TDD cycle for behavior changes).
+3. Fix the supported cause within scope, then rerun the failing check and stage Verify (TDD cycle for behavior changes). For a failing generated test, check the test itself first; never modify application code merely to make generated tests pass—report potential app bugs for approval ([testing.md](testing.md#protect-application-code-from-test-edits)).
 
 When accepting a review or test failure, use `finish --failure-kind regression|environment|pre-existing|undetermined --failure-id <stable-check-or-finding-id> --failure-evidence "<observation and evidence reference>"`. Use the same ID when the issue recurs. Classify blocked checks even if the worker could not complete the stage.
 
