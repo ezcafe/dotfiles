@@ -72,8 +72,8 @@ class PhaseTests(unittest.TestCase):
 
     def test_budget_and_idempotent_launcher(self):
         self.cli("budget", "--tokens", "100")
-        for n, threshold in enumerate([50, 75, 90, 100]):
-            event = dict(slug="invoice", id=str(n), model="example", metrics={"input":[50,25,15,10][n], "output":0})
+        for n, threshold in enumerate([50, 75, 92, 100]):
+            event = dict(slug="invoice", id=str(n), model="example", metrics={"input":[50,25,17,8][n], "output":0})
             with patch.dict(os.environ, V4_PARENT_USAGE_JSON=json.dumps(event)):
                 self.assertEqual(self.cli("brief")["budget"]["threshold"], threshold)
                 self.assertEqual(self.cli("brief")["budget"]["observed"], threshold)

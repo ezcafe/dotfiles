@@ -75,7 +75,7 @@ The offline benchmark also compares parent bytes, skill hash calls, unrelated me
 
 ## Run budget
 
-Add `--token-budget 80000` to seed for an example limit. Use `budget <run_dir> --tokens 80000` to set or change it, `budget <run_dir>` to inspect it and `--tokens 0` to disable monitoring. The default is off. The CLI reports the highest reached threshold at 50%, 75%, 90% and 100%. At 50% check the remaining scope. At 75% reuse verified evidence and avoid redundant searches. At 90% or more keep status and handoffs brief. Never truncate required coverage or skip approvals.
+Add `--token-budget 80000` to seed for an example limit. Use `budget <run_dir> --tokens 80000` to set or change it, `budget <run_dir>` to inspect it and `--tokens 0` to disable monitoring. The default is off. The CLI reports the highest reached threshold at 50%, 75%, 92% and 100%. At 50% check the remaining scope. At 75% reuse verified evidence and avoid redundant searches. Above 92%, prepare the resume handoff and follow [quota pause and auto-resume](operations.md#quota-pause-and-auto-resume). Never truncate required coverage or skip approvals.
 
 The meter counts measured input plus output across parent and worker intervals. Cached input and reasoning are already included. Missing parent or worker observations make the value a lower bound. A helper cannot see unreported launcher activity. Use the dashboard's measured-run and parent coverage counts before comparing totals. Observed subtotals remain available even when a complete total is unknown.
 

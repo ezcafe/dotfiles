@@ -158,7 +158,7 @@ def budget_state(run_dir, fields):
     partial = (not any(r["stage"] == "parent" for r in rows.values())
                or not receipts.keys() <= rows.keys()
                or any(r.get("input") is None or r.get("output") is None for r in rows.values()))
-    threshold = max(t for t in (0, 50, 75, 90, 100) if observed * 100 >= t * limit)
+    threshold = max(t for t in (0, 50, 75, 92, 100) if observed * 100 >= t * limit)
     return dict(observed=observed, limit=limit, threshold=threshold, partial=partial)
 
 
