@@ -17,49 +17,19 @@ Run `card-ops.py upgrade .my-docs/workflow/v4/<slug> [--profile lite|full]` (man
 
 Resume in the original run directory. Earlier v4 cards with `Run endpoint` remain resumable in place. Use `card-ops.py --compact brief <run_dir>` on resume or after long exchanges. Reuse its route. Read card fields or recent log entries only as needed. Use `card-ops.py workers <run_dir>` to inspect active attempts and available batch slots. Reconcile [interrupted parallel work](spawn-contract.md#parallel-recovery) when pending items survive a restart. Stop on `done`, `stopped`, or **paused-wait** unless a new user instruction changes the endpoint. Record new Git delivery scope with [`request-delivery`](gate-c.md#delivery-intent) and re-route. Keep partial artifacts on crash. For approved inline recovery, see [inline-build-recovery.md](inline-build-recovery.md).
 
-### Quota pause and auto-resume
+### Quota pause and handoff
 
-The 5h/quota check is **on by default** for every run. Turn it off per run with `--no-quota-check` on `seed`, or toggle it anytime with:
-
-```sh
-python3 -B "$ops" quota-check "$run_dir" --off   # or --on (omit flag to inspect)
-```
-
-Treat usage above **92%** of the applicable AI credit or usage limit as a pause trigger. This means more than 92% consumed (8% or less remaining). If the client reports a balance instead of percent consumed, compare its remaining amount with the limit. Check current usage through the active client's usage interface; if it cannot provide a percentage or balance, do not invent one—continue the normal quota checks and pause immediately on a low-credit or quota warning. This threshold is an early handoff trigger; it does not replace the hard quota checks below.
-
-Before pausing the current run, prepare its resume state in this order:
-
-1. Stop starting workers or other new work. Inspect `ops workers`; reconcile completed, failed, or interrupted attempts and preserve partial artifacts using the normal recovery rules. Do not launch duplicate replacements.
-2. Write a prepared, read-only handoff snapshot while the run is still running:
-
-   ```sh
-   python3 -B "$ops" --compact handoff "$run_dir" --reason quota-watch --gotcha "Usage exceeded 92%; resume from the recorded next route after reset"
-   ```
-
-3. Record any known reset time and schedule a one-shot resume for just after it, if the active client has a scheduler. If no reset is known, say that the resume time is unknown and arrange a one-shot check at the next reported reset or quota refresh; do not promise a time.
-4. Tell the user that you are pausing, give the expected resume time (or say it is unknown), and state whether a one-shot auto-resume was scheduled. Then pause the run and refresh the handoff snapshot:
-
-   ```sh
-   python3 -B "$ops" --compact handoff "$run_dir" --pause --reason quota-reset --reset-at "<ISO-8601-with-offset>" --gotcha "Usage exceeded 92%; resume from the recorded next route after reset"
-   ```
-
-   Omit `--reset-at` if unknown. Never claim automatic resumption unless a scheduler actually accepted the one-shot.
-
-When enabled, check all available launcher models with `model-plan` before dispatching workers. If a single model hits a limit, exclude it (`model-plan "$run_dir" --reuse-inventory --exclude <model>`) or pass a fresh `--inventory` so the selector chooses an eligible alternative matching capability, tier (`advanced`/`standard`/`economy`), effort, and independence rules. If **all** eligible models (or a required independent review family with no legal fallback) are unavailable due to quota or rate limits, **never** bypass limits, rotate accounts, or use shell `sleep`. Pause cleanly into `HANDOFF.md`:
+When stopping mid-run (for example a quota reset or session switch), write a compact `HANDOFF.md` inside the run folder instead of relying on chat history:
 
 ```sh
-python3 -B "$ops" --compact handoff "$run_dir" --pause --reason quota-reset --reset-at "<ISO-8601-with-offset>" --gotcha "Missing required model/family"
+python3 -B "$ops" --compact handoff "$run_dir" --pause --reason quota-reset --gotcha "Keep migration additive"
 ```
 
-- Pass `--reset-at` when the launcher or user gives a reset time (omit it if unknown). Dropping `--pause` writes a read-only snapshot.
-- **Auto-resume when reset:** if the active client provides a scheduler, schedule a **one-shot** wake-up for after the reset time with prompt `"Resume my-dev-flow-v4 for <run_dir>"`. Without a scheduler, report the reset time and the command below.
-- On wake-up or manual resume, run:
+This records `Status: paused` with a `waiting — quota-reset` note (recognized as `paused-wait`) and lists **Done**, **In progress**, **Next**, **Gotchas**, and exact resume commands. Drop `--pause` for a read-only snapshot. When ready to continue:
 
 ```sh
-python3 -B "$ops" --compact handoff "$run_dir" --resume --if-ready
+python3 -B "$ops" --compact handoff "$run_dir" --resume
 ```
-
-If `ready` is `false`, stay paused until `reset_at`. Once resumed, read `HANDOFF.md` first (skip full log re-reads), **double-check live available models** with a fresh `model-plan "$run_dir" --inventory <file|->` (do not blindly use `--reuse-inventory` after a quota reset), and re-pause with the updated reset time if required models are still unavailable. Otherwise continue from the returned `next-step.py` route.
 
 ### Optional client hooks
 
